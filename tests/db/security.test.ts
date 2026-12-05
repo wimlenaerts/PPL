@@ -91,6 +91,18 @@ describe('(a) niet-ingelogde bezoeker (anon)', () => {
     for (const sql of calls) {
       expect(await errorOf(ANON, sql), sql).toMatch(/permission denied/)
     }
+    // en ALLE functies in public (ook toekomstige): anon heeft nergens uitvoerrecht,
+    // ingelogde gebruikers niet op interne _functies
+    const fns = (await run<{ sig: string; anon: boolean; auth: boolean; internal: boolean }>(SUPER, `
+      select p.oid::regprocedure::text as sig,
+             has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
+             has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth,
+             p.proname like '\\_%' as internal
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public'`)).rows
+    expect(fns.length).toBeGreaterThan(30)
+    expect(fns.filter((f) => f.anon).map((f) => f.sig)).toEqual([])
+    expect(fns.filter((f) => f.internal && f.auth).map((f) => f.sig)).toEqual([])
   })
 
   it('kan niets schrijven', async () => {
