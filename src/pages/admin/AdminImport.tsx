@@ -5,7 +5,7 @@ import { callFunction } from '../../lib/api'
 import type { CommitItem, CommitResult, ImportPreview, PreviewQuestion } from '../../../shared/import/preview'
 import { ErrorBox, Notice, PlainText, Spinner } from '../../components/ui'
 import QuestionEditor, { editableProblems, type EditableQuestion } from '../../components/QuestionEditor'
-import { useSubjects } from './useSubjects'
+import { useSubjects } from '../../lib/queries'
 
 const STATUS_LABEL: Record<PreviewQuestion['status'], [string, string]> = {
   actief: ['klaar', 'chip-ok'],

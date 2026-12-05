@@ -176,7 +176,7 @@ begin
           when 'moeilijk' then coalesce(
                  (s.times_correct + s.times_wrong >= 2
                   and s.times_correct::numeric / (s.times_correct + s.times_wrong) < 0.5)
-                 or s.fc_unknown > s.fc_known, false)
+                 or (s.fc_unknown > 0 and s.fc_unknown >= s.fc_known), false)
         end
     -- vragen uit een lopend examen niet in een oefentest/flashcards stoppen
     and (v_kind = 'test' and v_mode = 'examen' or not public._locked_by_exam(p_uid, q.id));
@@ -610,7 +610,7 @@ begin
       when 'moeilijk'   then coalesce(
                                (s.times_correct + s.times_wrong >= 2
                                 and s.times_correct::numeric / (s.times_correct + s.times_wrong) < 0.5)
-                               or s.fc_unknown > s.fc_known, false)
+                               or (s.fc_unknown > 0 and s.fc_unknown >= s.fc_known), false)
     end;
 end $$;
 

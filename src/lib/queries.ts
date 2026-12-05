@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { supabase } from '../../lib/supabase'
-import type { Section, Subject } from '../../lib/types'
+import { supabase } from './supabase'
+import type { Section, Subject } from './types'
 
 export function useSubjects(includeInactive = false) {
   return useQuery({
@@ -25,4 +25,10 @@ export function useSections(subjectId: string | null | undefined) {
       return data as Section[]
     },
   })
+}
+
+export function subjectLabel(subjects: Subject[] | undefined, id: string | null | undefined): string {
+  if (!id) return 'Alle vakken'
+  const s = subjects?.find((x) => x.id === id)
+  return s ? `${s.code} ${s.name}` : '–'
 }
