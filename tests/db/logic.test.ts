@@ -118,6 +118,8 @@ describe('statistieken en foute vragen', () => {
 
     await answer(false)
     expect(await inWrongList()).toBe(true)
+    const counts = await rpcJ(U, `select public.my_list_counts() as j`)
+    expect(counts.find((c: J) => c.code === 20).fout).toBe(1)
     await answer(true)
     expect(await inWrongList()).toBe(true) // één keer juist is niet genoeg
     await answer(false)

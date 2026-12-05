@@ -614,6 +614,30 @@ begin
     end;
 end $$;
 
+-- Aantallen per vak voor de persoonlijke lijsten (dashboard en vragenbank).
+create or replace function public.my_list_counts()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_uid uuid := public._require_active();
+begin
+  return coalesce((
+    select jsonb_agg(x order by x.code) from (
+      select sub.id as subject_id, sub.code, sub.name,
+             count(*) filter (where coalesce(s.times_wrong, 0) > 0 and coalesce(s.correct_streak, 0) < 2) as fout,
+             count(*) filter (where coalesce(
+                 (s.times_correct + s.times_wrong >= 2
+                  and s.times_correct::numeric / (s.times_correct + s.times_wrong) < 0.5)
+                 or (s.fc_unknown > 0 and s.fc_unknown >= s.fc_known), false)) as moeilijk,
+             count(*) filter (where exists (select 1 from public.flags f where f.user_id = v_uid and f.question_id = q.id)) as gemarkeerd,
+             count(*) filter (where exists (select 1 from public.notes n where n.user_id = v_uid and n.question_id = q.id)) as notities
+      from public.subjects sub
+      join public.questions q on q.subject_id = sub.id and q.status = 'actief'
+      left join public.question_stats s on s.user_id = v_uid and s.question_id = q.id
+      where sub.active
+      group by sub.id
+    ) x
+  ), '[]'::jsonb);
+end $$;
+
 -- ---------------------------------------------------------------------
 -- Profiel en voortgang
 -- ---------------------------------------------------------------------
@@ -662,13 +686,17 @@ begin
                'day', d::date,
                'tests', (select count(*) from public.attempts a
                          where a.user_id = v_uid and a.kind = 'test' and a.status = 'ingediend'
-                           and a.submitted_at >= d and a.submitted_at < d + interval '1 day'),
+                           and a.submitted_at >= (d at time zone 'Europe/Brussels')
+                           and a.submitted_at < ((d + interval '1 day') at time zone 'Europe/Brussels')),
                'questions', (select count(*) from public.attempt_answers aa
                              join public.attempts a on a.id = aa.attempt_id
                              where a.user_id = v_uid
-                               and aa.answered_at >= d and aa.answered_at < d + interval '1 day'))
+                               and aa.answered_at >= (d at time zone 'Europe/Brussels')
+                               and aa.answered_at < ((d + interval '1 day') at time zone 'Europe/Brussels')))
              order by d)
-      from generate_series(date_trunc('day', now()) - interval '6 days', date_trunc('day', now()), interval '1 day') d
+      -- dagen in Belgische tijd (de databank draait in UTC)
+      from generate_series(date_trunc('day', now() at time zone 'Europe/Brussels') - interval '6 days',
+                           date_trunc('day', now() at time zone 'Europe/Brussels'), interval '1 day') d
     ),
     'overall', (
       select jsonb_build_object('avg_score', round(avg(a.score_pct), 1), 'tests', count(*))
@@ -1083,6 +1111,7 @@ grant execute on function
   public.flashcard_grade(uuid, uuid, boolean),
   public.get_question_detail(uuid),
   public.my_question_ids(text, uuid),
+  public.my_list_counts(),
   public.update_my_profile(text),
   public.reset_progress(uuid),
   public.dashboard(),
