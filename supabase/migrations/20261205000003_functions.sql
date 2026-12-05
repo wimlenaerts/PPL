@@ -614,6 +614,59 @@ begin
     end;
 end $$;
 
+-- Zoeken in de vragenbank (per pagina). Geeft geen antwoorden terug.
+-- p: { subject_id?, section_id?, list? ('moeilijk'|'gemarkeerd'|'notities'|'fout'), q?, offset?, limit? }
+create or replace function public.search_questions(p jsonb)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_uid     uuid := public._require_active();
+  v_subject uuid := nullif(p->>'subject_id', '')::uuid;
+  v_section uuid := nullif(p->>'section_id', '')::uuid;
+  v_list    text := nullif(p->>'list', '');
+  v_q       text := lower(btrim(coalesce(p->>'q', '')));
+  v_offset  int  := coalesce((p->>'offset')::int, 0);
+  v_limit   int  := coalesce((p->>'limit')::int, 25);
+  v_result  jsonb;
+begin
+  if v_list is not null and v_list not in ('moeilijk', 'gemarkeerd', 'notities', 'fout') then
+    raise exception 'Onbekende lijst' using errcode = '22023';
+  end if;
+  if char_length(v_q) > 200 or v_offset < 0 or v_limit not between 1 and 100 then
+    raise exception 'Ongeldige zoekopdracht' using errcode = '22023';
+  end if;
+
+  with hits as (
+    select q.id, q.subject_id, q.section_id, q.text, q.answer_confirmed, q.created_at
+    from public.questions q
+    where q.status = 'actief'
+      and (v_subject is null or q.subject_id = v_subject)
+      and (v_section is null or q.section_id = v_section)
+      and (v_list is null or q.id in (select m.question_id from public.my_question_ids(v_list, v_subject) m))
+      and (v_q = '' or strpos(lower(q.text), v_q) > 0
+           or exists (select 1 from public.question_options o
+                      where o.question_id = q.id and strpos(lower(o.text), v_q) > 0))
+  )
+  select jsonb_build_object(
+    'total', (select count(*) from hits),
+    'items', coalesce((
+      select jsonb_agg(x) from (
+        select h.id, h.text, h.answer_confirmed, h.subject_id, sub.code as subject_code,
+               sec.name as section_name,
+               exists (select 1 from public.question_images i where i.question_id = h.id) as has_image,
+               exists (select 1 from public.flags f where f.user_id = v_uid and f.question_id = h.id) as flagged,
+               exists (select 1 from public.notes n where n.user_id = v_uid and n.question_id = h.id) as has_note,
+               coalesce(st.times_correct, 0) as times_correct, coalesce(st.times_wrong, 0) as times_wrong
+        from hits h
+        join public.subjects sub on sub.id = h.subject_id
+        left join public.sections sec on sec.id = h.section_id
+        left join public.question_stats st on st.user_id = v_uid and st.question_id = h.id
+        order by sub.code, sec.sort_order nulls last, sec.name, h.created_at, h.id
+        offset v_offset limit v_limit
+      ) x), '[]'::jsonb)
+  ) into v_result;
+  return v_result;
+end $$;
+
 -- Aantallen per vak voor de persoonlijke lijsten (dashboard en vragenbank).
 create or replace function public.my_list_counts()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -1112,6 +1165,7 @@ grant execute on function
   public.get_question_detail(uuid),
   public.my_question_ids(text, uuid),
   public.my_list_counts(),
+  public.search_questions(jsonb),
   public.update_my_profile(text),
   public.reset_progress(uuid),
   public.dashboard(),

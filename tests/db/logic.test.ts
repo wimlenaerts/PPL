@@ -155,6 +155,24 @@ describe('statistieken en foute vragen', () => {
   })
 })
 
+describe('vragenbank', () => {
+  it('zoeken per tekst, lijst en pagina, zonder antwoorden', async () => {
+    const search = (p: object) => rpcJ(U, `select public.search_questions($1::jsonb) as j`, [JSON.stringify(p)])
+    let r = await search({ q: 'meteovraag', subject_id: met, limit: 3 })
+    expect(r.total).toBe(4)
+    expect(r.items).toHaveLength(3)
+    expect(JSON.stringify(r)).not.toMatch(/correct_option|explanation|uitleg/)
+    r = await search({ q: 'meteovraag', subject_id: met, limit: 3, offset: 3 })
+    expect(r.items).toHaveLength(1)
+    await run(user(U), `insert into public.flags (question_id) values ($1)`, [qs[1]])
+    r = await search({ list: 'gemarkeerd' })
+    expect(r.items.map((x: J) => x.id)).toEqual([qs[1]])
+    expect(r.items[0].flagged).toBe(true)
+    expect(await errorOf(user(U), `select public.search_questions('{"limit":1000}'::jsonb)`)).toMatch(/Ongeldige/)
+    expect(await errorOf(user(U), `select public.search_questions('{"list":"x"}'::jsonb)`)).toMatch(/Onbekende lijst/)
+  })
+})
+
 describe('flashcards', () => {
   it('"wist ik niet" komt later terug en telt als moeilijk', async () => {
     const id = await start(U, { kind: 'flashcards', subject_id: met, count: 2 })
