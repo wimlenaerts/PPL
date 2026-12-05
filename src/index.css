@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply antialiased; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-sky-500; }
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700; }
+  .btn-primary { @apply border-sky-700 bg-sky-700 text-white hover:bg-sky-800 dark:border-sky-600 dark:bg-sky-600 dark:hover:bg-sky-500; }
+  .btn-danger { @apply border-red-700 bg-red-700 text-white hover:bg-red-800 dark:border-red-600 dark:bg-red-600 dark:hover:bg-red-500; }
+  .btn-sm { @apply px-2 py-1 text-xs; }
+  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100; }
+  .label { @apply mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300; }
+  .muted { @apply text-slate-500 dark:text-slate-400; }
+  .chip { @apply inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium; }
+  .chip-ok { @apply border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300; }
+  .chip-bad { @apply border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300; }
+  .chip-warn { @apply border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300; }
+  .chip-info { @apply border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300; }
+  .chip-neutral { @apply border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300; }
+  .table { @apply w-full text-left text-sm; }
+  .table th { @apply border-b border-slate-200 px-2 py-2 font-medium text-slate-600 dark:border-slate-800 dark:text-slate-400; }
+  .table td { @apply border-b border-slate-100 px-2 py-2 align-top dark:border-slate-800/60; }
+  .seg { @apply inline-flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800; }
+  .seg > button { @apply rounded-md px-3 py-1.5 text-sm text-slate-700 dark:text-slate-300; }
+  .seg > button[aria-pressed="true"] { @apply bg-white font-semibold text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white; }
+  .plain { @apply whitespace-pre-wrap break-words; }
+}

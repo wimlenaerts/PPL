@@ -1,0 +1,26 @@
+# Configuratie voor lokale ontwikkeling met de Supabase CLI (`supabase start`).
+# Voor het gehoste project stel je dezelfde waarden in via het dashboard
+# (zie README, stap "Supabase Auth instellen").
+project_id = "ppl-oefentool"
+
+[api]
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[auth]
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173/wachtwoord-instellen"]
+jwt_expiry = 3600
+# Zelf registreren staat UIT: enkel uitnodigingen door de beheerder.
+enable_signup = false
+minimum_password_length = 12
+password_requirements = "lower_upper_letters_digits"
+
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+secure_password_change = true
+
+[storage]
+file_size_limit = "25MiB"

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.netlify/
+.env
+.env.*
+!.env.example
+*.log
+coverage/
+.DS_Store
+# Word-bestanden met vragen horen niet in de repo: vragen leven alleen in Supabase.
+voorbeelden/
+*.docx
+.tmp/
