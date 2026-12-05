@@ -1,6 +1,6 @@
 # PPL-oefentool
 
-Een Nederlandstalige webapp om de theorie van PPL(A) te oefenen met meerkeuzevragen. Er zijn tests in oefen- en examenmodus, flashcards, statistieken, een vragenbank met persoonlijke notities, en beheer met een Word-import.
+Een Nederlandstalige webapp om de theorie van PPL(A) te oefenen met meerkeuzevragen. Er zijn tests in oefen- en examenmodus, flashcards, statistieken, een vragenbank met persoonlijke notities, en beheer met een Excel-import.
 
 - **Frontend:** React, Vite, TypeScript, Tailwind (licht en donker thema; werkt op gsm, tablet en desktop)
 - **Backend:** Supabase (Postgres met RLS, Auth, Storage) en Netlify Functions
@@ -20,7 +20,7 @@ Een Nederlandstalige webapp om de theorie van PPL(A) te oefenen met meerkeuzevra
 | Examenmodus | De juiste antwoorden worden pas na het indienen meegestuurd. Nakijken, score en slaagbeslissing gebeuren op de server. De server houdt ook de klok bij en weigert antwoorden na de tijdslimiet. Zolang een examen loopt, zijn de vragen daaruit ook niet op te zoeken via de vragenbank, een oefentest of flashcards. |
 | Sleutels | De frontend kent enkel de publieke anon-sleutel. De `service_role`-sleutel staat alleen in de omgevingsvariabelen van Netlify Functions en wordt alleen gebruikt voor gebruikersbeheer (uitnodigen, deactiveren), nadat de functie het JWT en de admin-rol van de aanroeper heeft gecontroleerd. |
 | Afbeeldingen | Staan in een **privé** bucket en worden getoond via ondertekende links die 1 uur geldig zijn, en dat alleen voor actieve, aangemelde gebruikers. |
-| Invoer | Alles wordt op de server gevalideerd: zod in de functies, en controles en constraints in de databasefuncties en tabellen. Tekst uit Word wordt altijd als platte tekst getoond, nooit als HTML. |
+| Invoer | Alles wordt op de server gevalideerd: zod in de functies, en controles en constraints in de databasefuncties en tabellen. Tekst uit Excel wordt altijd als platte tekst getoond, nooit als HTML. |
 | HTTP-headers | `netlify.toml`: strikte CSP (geen inline scripts of stijlen), HSTS, `X-Frame-Options: DENY`, `nosniff`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` en een Permissions-Policy. |
 
 De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het volgende:
@@ -44,9 +44,11 @@ De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het 
      ```bash
      npx supabase db push
      ```
-   - Of zonder CLI: kopieer elk bestand (`…0001_schema.sql` t.e.m. `…0005_seed_subjects.sql`) één voor één in **SQL Editor** en voer het uit.
+   - Of zonder CLI: kopieer elk bestand (`…0001_schema.sql` t.e.m. `…0006_excel_import.sql`) één voor één in **SQL Editor** en voer het uit.
 
    Daarmee bestaan alle tabellen, RLS-regels, functies, de twee privé buckets (`question-images` en `imports`) en de vakken 10 t.e.m. 90.
+
+   **Bestaande installatie bijwerken:** voer enkel de nieuwe migratiebestanden uit (bv. `…0006_excel_import.sql` voor de Excel-import) in de SQL Editor. Ze zijn bedoeld om één keer, in volgorde, uitgevoerd te worden.
 3. **Auth instellen** (Authentication):
    - *Sign In / Providers › Email*: Email aan. **"Allow new users to sign up" uit.** "Confirm email" aan.
    - *Sign In / Providers › Email*: Minimum password length **12**. Zet bij "Password requirements" bij voorkeur "lowercase, uppercase letters and digits".
@@ -93,12 +95,31 @@ De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het 
 ## 4. Gebruik
 
 - **Gebruikers uitnodigen of deactiveren:** Beheer › Gebruikers. Een gedeactiveerde gebruiker kan niet meer aanmelden en ziet niets meer, ook niet met een nog geldige sessie.
-- **Vragen importeren:**
-  1. Ga naar Beheer › Importeren, kies het vak en upload het `.docx`-bestand.
-  2. Je krijgt per deel een voorbeeld met een rapport: gevonden, importeerbaar, zonder antwoord, niet bevestigd, dubbel, mogelijk dubbel, overgeslagen en afbeeldingen. Daaronder staan de waarschuwingen en de weggelaten zinnen.
-  3. Pas vragen aan of sluit ze uit en bevestig.
+- **Vragen importeren of bijwerken (Excel):** Beheer › Importeren.
+  1. Kies het vak. Download het **lege sjabloon**, of **exporteer de vragen van dat vak** om ze aan te passen.
+  2. Vul één rij per vraag in (het tabblad *Uitleg* in het bestand beschrijft elke kolom):
 
-  Een bestand opnieuw importeren maakt geen dubbels: identieke vragen worden herkend aan een inhoudshash per vak, en bestaande statistieken blijven bewaard.
+     | Kolom | Inhoud |
+     |---|---|
+     | `id` | Verborgen kolom. Leeg = nieuwe vraag. Ingevuld (na een export) = die vraag wordt bijgewerkt. Niet zelf wijzigen. |
+     | `vraag` | De vraagtekst (verplicht). |
+     | `A` t.e.m. `E` | De antwoordmogelijkheden. Minstens A en B, zonder gaten. |
+     | `juist` | De letter van het juiste antwoord. `C*` = juist antwoord C, maar niet bevestigd. `?` of leeg = nog onbekend: de vraag blijft dan verborgen. |
+     | `bevestigd` | `ja` of `nee` (optioneel). |
+     | `uitleg` | Optionele uitleg, getoond na het antwoorden. |
+     | `afbeelding` | Optioneel: bestandsnaam of -namen (gescheiden door `;`) uit het zip-bestand. |
+     | `status` | `actief` (standaard) of `inactief` om een vraag te verbergen. |
+
+  3. Upload het Excel-bestand en, als er afbeeldingen zijn, een `.zip` met die afbeeldingen. Klik *Controleren*.
+  4. Je krijgt per rij een voorbeeld: **nieuw**, **bijwerken** (met wat er wijzigt), **ongewijzigd**, **bestaat al** of **fout** (met de reden). Vink rijen af die je niet wilt en klik *Bevestigen en opslaan*.
+
+  Er wordt **geen herkomst** opgeslagen: geen bronbestand, geen delen of reeksen, enkel de vraag met antwoorden. Opnieuw uploaden maakt geen dubbels: identieke vragen worden herkend (zelfde tekst en antwoorden, per vak), ook als ze inactief staan. Bij bijwerken blijven de statistieken en de antwoordgeschiedenis van gebruikers bewaard.
+- **Een upload ongedaan maken:** onderaan Beheer › Importeren staat *Eerdere uploads*. *Op inactief* verbergt alle vragen die met dat bestand **toegevoegd** werden; statistieken en oude testresultaten blijven bewaard. Met *Terug activeren* staan ze weer online (vragen zonder juist antwoord blijven verborgen). Vragen die met een upload enkel **bijgewerkt** werden, veranderen hierdoor niet.
+- **Oude Word-bestanden omzetten:** eenmalig naar het Excel-formaat (+ zip met afbeeldingen) met
+  ```bash
+  npm run word-naar-excel -- <uitvoermap-buiten-de-repo> pad/naar/*.docx
+  ```
+  Dubbels worden weggelaten. Vragen met minder dan twee antwoordmogelijkheden komen in een apart tabblad *Onvolledig*, dat niet geïmporteerd wordt.
 - **Vragen beheren:** Beheer › Vragen. Je kunt vragen toevoegen, bewerken, op inactief of onvolledig zetten, afbeeldingen toevoegen en de volledige bank exporteren als JSON (inclusief antwoorden: bewaar die export veilig).
 - **Meldingen:** Beheer › Meldingen. Hier komen de fouten die gebruikers bij een vraag melden.
 - **Vakken en onderdelen:** Beheer › Vakken. Je kunt per vak de slaaggrens en het aantal seconden per examenvraag instellen.
@@ -119,7 +140,7 @@ npm run dev
 ```
 Voor de Netlify Functions lokaal gebruik je `npx netlify dev`.
 
-Een importrapport van Word-bestanden zonder databank:
+Een rapport van oude Word-bestanden zonder databank (wat het omzetscript zou herkennen):
 ```bash
 npx tsx scripts/import-report.ts pad/naar/*.docx --detail
 ```
@@ -165,6 +186,7 @@ De tests maken telkens een nieuwe databank `ppl_test` aan en voeren alle migrati
 4. **Geen tweestapsverificatie (MFA)** en geen eigen limiet op aanmeldpogingen, behalve de standaard rate limits van Supabase Auth.
 5. **Ondertekende afbeeldingslinks** blijven 1 uur geldig, ook als iemand ze doorstuurt.
 6. **Testomgeving:** de databasetests draaien tegen PostgreSQL met een Supabase-stub, niet tegen het gehoste Supabase. De Netlify Functions zijn getest met een gemockte Supabase. Er is geen end-to-end-test tegen echte Supabase Auth (GoTrue) en Storage. Na de eerste deploy is het nodig om handmatig een uitnodiging, het instellen van een wachtwoord, een import en het tonen van een afbeelding te controleren.
-7. **Back-ups en logging:** dat hangt af van het Supabase-plan (dagelijkse back-ups vanaf Pro). Er is geen eigen audit-log van admin-acties, behalve `import_batches`.
-8. **De JSON-export bevat alle antwoorden.** Bewaar het bestand veilig.
+7. **Back-ups en logging:** dat hangt af van het Supabase-plan (dagelijkse back-ups vanaf Pro). Er is geen eigen audit-log van admin-acties, behalve `import_batches` (welke beheerder wanneer welk bestand uploadde, en het resultaat per rij).
+8. **De JSON- en Excel-export bevatten alle antwoorden.** Bewaar die bestanden veilig en zet ze nooit in de repository.
 9. **Afhankelijkheden:** voer regelmatig `npm audit` uit en houd Supabase en Netlify up-to-date. De CSP laat verbindingen toe naar elk `*.supabase.co`-subdomein. Je kunt dat verstrengen tot je eigen project-URL.
+10. **Uploadbestanden:** het Excel- en zip-bestand komen eerst in de privébucket `imports` (enkel beheerders). Ze worden verwijderd na *Bevestigen*, of bij je volgende *Controleren* als je een voorbeeld niet bevestigde. Het allerlaatste, niet-bevestigde voorbeeld blijft dus in die privébucket staan tot je opnieuw iets controleert. Het Excel-bestand wordt op de server gelezen met een eigen, beperkte lezer (jszip + xmldom, geen formules of macro's), met limieten op grootte, rijen en kolommen.

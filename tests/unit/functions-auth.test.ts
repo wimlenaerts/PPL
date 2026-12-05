@@ -51,6 +51,7 @@ const fns = {
   'admin-users': () => import('../../netlify/functions/admin-users'),
   'import-parse': () => import('../../netlify/functions/import-parse'),
   'import-commit': () => import('../../netlify/functions/import-commit'),
+  'export-xlsx': () => import('../../netlify/functions/export-xlsx'),
 }
 
 describe.each(Object.entries(fns))('%s', (_name, load) => {

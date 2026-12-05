@@ -457,7 +457,8 @@ export function parseBlocks(blocks: DocBlock[], images: Map<string, DocImage>): 
         explanation: null,
         images: [...w.images],
         status,
-        include: status !== 'overgeslagen',
+        // standaard enkel vragen met een antwoord; de beheerder kan andere aanvinken
+        include: status === 'actief',
         issues,
         key: questionKey(text, options.map((o) => o.text)),
         duplicateOf: null,

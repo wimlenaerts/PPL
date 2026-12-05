@@ -65,7 +65,7 @@ describe.skipIf(!available)('voorbeeldbestanden', () => {
     expect(q(r, 3, 4).duplicateOf).toBe('2-41')
     expect(q(r, 3, 4).include).toBe(false)
     expect(q(r, 3, 17).status).toBe('actief')
-    expect(r.totals.importable).toBe(78)
+    expect(r.totals.importable).toBe(74) // vragen met ? (nog geen antwoord) gaan niet standaard mee
   })
 
   it('Communicatie (opmaak B, kolomparen per deel, aandachtspunten)', async () => {

@@ -39,6 +39,30 @@ export async function callFunction<T>(name: string, body: unknown): Promise<T> {
   return json as T
 }
 
+/** Netlify Function die een bestand teruggeeft: meteen downloaden. */
+export async function downloadFromFunction(name: string, body: unknown, fallbackName: string): Promise<void> {
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  if (!token) throw new Error('Je bent niet aangemeld.')
+  const res = await fetch(`/.netlify/functions/${name}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    let msg = `Serverfout (${res.status})`
+    try { msg = ((await res.json()) as { error?: string }).error ?? msg } catch { /* geen json */ }
+    throw new Error(msg)
+  }
+  const disp = res.headers.get('content-disposition') ?? ''
+  const fileName = /filename="([^"]+)"/.exec(disp)?.[1] ?? fallbackName
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(await res.blob())
+  a.download = fileName
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
 const urlCache = new Map<string, { url: string; exp: number }>()
 
 /** Tijdelijk ondertekende links voor afbeeldingen uit de privébucket. */

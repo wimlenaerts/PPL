@@ -1,69 +1,54 @@
-/** Gedeelde typen tussen de import-functions en de beheerpagina. */
-export interface PreviewQuestion {
-  ref: string
-  number: number
+/** Gedeelde typen tussen de import-functions en de beheerpagina (Excel-import). */
+
+export type RowAction = 'nieuw' | 'bijwerken' | 'ongewijzigd' | 'bestaat_al' | 'fout'
+
+export interface PreviewRow {
+  /** rijnummer in Excel */
+  row: number
+  action: RowAction
+  /** id van de bestaande vraag (bijwerken / ongewijzigd / bestaat_al) */
+  id: string | null
   text: string
   options: string[]
   correct_index: number | null
   answer_confirmed: boolean
   explanation: string | null
-  /** paden in de bucket "imports" (tijdelijk) */
+  /** bestandsnamen */
   images: string[]
-  status: 'actief' | 'onvolledig' | 'overgeslagen' | 'dubbel' | 'bestaat_al'
-  include: boolean
-  issues: string[]
-  duplicate_of: string | null
-  possible_duplicate_of: string | null
-  existing_question_id: string | null
-  topic: string | null
-}
-
-export interface PreviewPart {
-  number: number
-  name: string
-  order: number
-  report: {
-    found: number
-    importable: number
-    withoutAnswer: number
-    unconfirmed: number
-    duplicates: number
-    possibleDuplicates: number
-    skipped: number
-    images: number
-    existing: number
-  }
-  questions: PreviewQuestion[]
+  status: 'actief' | 'inactief'
+  /** wat er wijzigt t.o.v. de huidige vraag */
+  changes: string[]
+  errors: string[]
+  warnings: string[]
 }
 
 export interface ImportPreview {
   batch_id: string
   subject_id: string
   file_name: string
-  title: string | null
-  format: string
-  parts: PreviewPart[]
-  warnings: string[]
-  removed_sentences: { ref: string | null; sentence: string; reason: string }[]
+  rows: PreviewRow[]
+  problems: string[]
+  counts: Record<RowAction, number>
 }
 
-export interface CommitItem {
-  ref: string
-  section_name: string
-  section_order: number
-  topic: string | null
+export interface CommitRow {
+  row: number
+  id: string | null
   text: string
   options: string[]
   correct_index: number | null
   answer_confirmed: boolean
   explanation: string | null
   images: string[]
+  status: 'actief' | 'inactief'
 }
 
 export interface CommitResult {
   added: number
+  updated: number
+  unchanged: number
   existing: number
-  invalid: number
+  failed: number
   incomplete: number
-  results: { ref: string; result: string; question_id?: string; status?: string }[]
+  results: { row: number; result: string; question_id?: string; message?: string; status?: string }[]
 }
