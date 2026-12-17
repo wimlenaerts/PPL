@@ -47,12 +47,18 @@ $$;
 alter table public.questions add column if not exists fingerprint text
   check (fingerprint ~ '^[0-9a-f]{64}$');
 
+create index if not exists questions_fingerprint_idx on public.questions (subject_id, fingerprint);
+
+-- vingerafdruk van de bestaande vragen invullen, zonder hun wijzigingsdatum aan te passen
+alter table public.questions disable trigger questions_touch;
 update public.questions q
    set fingerprint = public._fingerprint(q.text,
          array(select o.text from public.question_options o where o.question_id = q.id))
  where q.fingerprint is null;
-
-create index if not exists questions_fingerprint_idx on public.questions (subject_id, fingerprint);
+-- de uitgestelde controles van die update nu al afwerken: anders weigert
+-- PostgreSQL verderop in dit script de tabel te wijzigen ("pending trigger events")
+set constraints all immediate;
+alter table public.questions enable trigger questions_touch;
 
 -- Vingerafdruk bijhouden. Uitgesteld tot het einde van de transactie,
 -- zodat vraag en opties eerst samen kunnen worden opgeslagen.

@@ -108,6 +108,24 @@ describe('import herkent dubbels', () => {
   })
 })
 
+describe('migratie 0007 op een bestaande database', () => {
+  it('werkt ook als er al vragen in staan (en past hun wijzigingsdatum niet aan)', async () => {
+    const dir = join(import.meta.dirname, '../../supabase/migrations')
+    const m7 = readFileSync(join(dir, process.env.MIGRATION_0007 ?? '20261217000007_dubbels.sql'), 'utf8')
+    const m8 = readFileSync(join(dir, '20261217000008_dubbels_uniek.sql'), 'utf8')
+    await createQuestion(ADMIN, SUBJECT, 'Bestond al voor migratie 0007?', ['ja', 'nee'], 0)
+    const before = await run<{ n: number; stamp: string }>(SUPER, `select count(*)::int as n, max(updated_at)::text as stamp from public.questions`)
+    expect(before.rows[0].n).toBeGreaterThan(0)
+    await run(SUPER, `update public.questions set fingerprint = null`)
+    const stamp = (await run<{ stamp: string }>(SUPER, `select max(updated_at)::text as stamp from public.questions`)).rows[0].stamp
+    // zoals de SQL Editor van Supabase: het hele bestand in één keer
+    expect(await errorOf(SUPER, m7)).toBeNull()
+    const after = await run<{ empty: number; stamp: string }>(SUPER, `select count(*) filter (where fingerprint is null)::int as empty, max(updated_at)::text as stamp from public.questions`)
+    expect(after.rows[0]).toEqual({ empty: 0, stamp })
+    expect(await errorOf(SUPER, m8)).toBeNull()
+  })
+})
+
 describe('unieke beperking (0008)', () => {
   it('Beheer › Vragen kan geen dubbel opslaan', async () => {
     await createQuestion(ADMIN, SUBJECT, 'Unieke vraag in editor?', ['x', 'y'], 0)
