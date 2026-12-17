@@ -8,7 +8,8 @@
  *  4. werkt standaard met een client OP NAAM VAN DE GEBRUIKER (anon-sleutel + JWT),
  *     zodat RLS en de rolcontroles in de database ook hier gelden.
  * De service_role-sleutel wordt enkel gebruikt waar het echt moet
- * (gebruikers uitnodigen/deactiveren) en NA de controles hierboven.
+ * (gebruikersbeheer, NA de controles hierboven) en in de geplande
+ * functie keep-alive (leest één rij, niet via een URL aan te roepen).
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 

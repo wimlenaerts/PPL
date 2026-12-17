@@ -5,10 +5,12 @@ import AdminImport from './AdminImport'
 import AdminSubjects from './AdminSubjects'
 import AdminQuestions from './AdminQuestions'
 import AdminReports from './AdminReports'
+import AdminDuplicates from './AdminDuplicates'
 
 const TABS = [
   { to: 'vragen', label: 'Vragen' },
   { to: 'importeren', label: 'Importeren' },
+  { to: 'dubbels', label: 'Dubbels' },
   { to: 'meldingen', label: 'Meldingen' },
   { to: 'vakken', label: 'Vakken' },
   { to: 'gebruikers', label: 'Gebruikers' },
@@ -29,6 +31,7 @@ export default function Admin() {
         <Route index element={<Navigate to="vragen" replace />} />
         <Route path="vragen" element={<AdminQuestions />} />
         <Route path="importeren" element={<AdminImport />} />
+        <Route path="dubbels" element={<AdminDuplicates />} />
         <Route path="meldingen" element={<AdminReports />} />
         <Route path="vakken" element={<AdminSubjects />} />
         <Route path="gebruikers" element={<AdminUsers />} />

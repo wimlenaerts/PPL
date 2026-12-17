@@ -1,20 +1,11 @@
 /** Gedeelde hulpfuncties voor de import-functions. */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { HttpError } from './server'
+import type { ExistingQuestion } from '../../shared/import/classify'
 
 const MAX_BYTES = 50 * 1024 * 1024
 
-export interface ExistingQuestion {
-  id: string
-  subject_id: string
-  text: string
-  status: string
-  answer_confirmed: boolean
-  options: string[]
-  correct_index: number | null
-  explanation: string | null
-  images: string[]
-}
+export type { ExistingQuestion }
 
 export async function download(db: SupabaseClient, path: string): Promise<Uint8Array> {
   const { data, error } = await db.storage.from('imports').download(path)
