@@ -18,7 +18,7 @@ Een Nederlandstalige webapp om de theorie van PPL(A) te oefenen met meerkeuzevra
 | Toegang tot data | RLS op **elke** tabel. `anon` heeft geen enkel tabelrecht (ook geen `select`). Gebruikers lezen en schrijven alleen hun eigen pogingen, antwoorden, vlaggen, notities en meldingen. Vragen, vakken en onderdelen mag alleen een admin wijzigen. |
 | Antwoorden | De juiste antwoorden staan in een aparte tabel `question_keys` die alleen een admin kan lezen. Gebruikers krijgen een antwoord enkel via databasefuncties (`SECURITY DEFINER`) die zelf de gebruiker en de toestand controleren. |
 | Examenmodus | De juiste antwoorden worden pas na het indienen meegestuurd. Nakijken, score en slaagbeslissing gebeuren op de server. De server houdt ook de klok bij en weigert antwoorden na de tijdslimiet. Zolang een examen loopt, zijn de vragen daaruit ook niet op te zoeken via de vragenbank, een oefentest of flashcards. |
-| Sleutels | De frontend kent enkel de publieke anon-sleutel. De `service_role`-sleutel staat alleen in de omgevingsvariabelen van Netlify Functions en wordt alleen gebruikt voor gebruikersbeheer (uitnodigen, deactiveren), nadat de functie het JWT en de admin-rol van de aanroeper heeft gecontroleerd. |
+| Sleutels | De frontend kent enkel de publieke anon-sleutel. De `service_role`-sleutel staat alleen in de omgevingsvariabelen van Netlify Functions en wordt alleen gebruikt voor gebruikersbeheer (uitnodigen, link maken, deactiveren, verwijderen), nadat de functie het JWT en de admin-rol van de aanroeper heeft gecontroleerd, en door de geplande functie keep-alive (leest één rij; niet via een URL aan te roepen). |
 | Afbeeldingen | Staan in een **privé** bucket en worden getoond via ondertekende links die 1 uur geldig zijn, en dat alleen voor actieve, aangemelde gebruikers. |
 | Invoer | Alles wordt op de server gevalideerd: zod in de functies, en controles en constraints in de databasefuncties en tabellen. Tekst uit Excel wordt altijd als platte tekst getoond, nooit als HTML. |
 | HTTP-headers | `netlify.toml`: strikte CSP (geen inline scripts of stijlen), HSTS, `X-Frame-Options: DENY`, `nosniff`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` en een Permissions-Policy. |
@@ -44,7 +44,8 @@ De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het 
      ```bash
      npx supabase db push
      ```
-   - Of zonder CLI: kopieer elk bestand (`…0001_schema.sql` t.e.m. `…0006_excel_import.sql`) één voor één in **SQL Editor** en voer het uit.
+   - Of zonder CLI: kopieer elk bestand (`…0001_schema.sql` t.e.m. `…0007_dubbels.sql`) één voor één in **SQL Editor** en voer het uit.
+   - **`…0008_dubbels_uniek.sql` pas later:** voer dit pas uit nadat *Beheer › Dubbels* geen echte dubbels meer toont. Staan er nog dubbels in, dan stopt het script met een melding en verandert er niets.
 
    Daarmee bestaan alle tabellen, RLS-regels, functies, de twee privé buckets (`question-images` en `imports`) en de vakken 10 t.e.m. 90.
 
@@ -54,7 +55,7 @@ De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het 
    - *Sign In / Providers › Email*: Minimum password length **12**. Zet bij "Password requirements" bij voorkeur "lowercase, uppercase letters and digits".
    - *URL Configuration*: **Site URL** = je Netlify-adres (bv. `https://jouw-site.netlify.app`). Voeg bij **Redirect URLs** `https://jouw-site.netlify.app/wachtwoord-instellen` toe. Voeg voor lokale ontwikkeling ook `http://localhost:5173/wachtwoord-instellen` toe.
    - *Emails › Templates* (optioneel): vertaal de mails "Invite user" en "Reset password" naar het Nederlands. Laat `{{ .ConfirmationURL }}` staan.
-   - Standaard verstuurt Supabase maar enkele mails per uur. Stel voor meer gebruikers een eigen SMTP-server in (*Emails › SMTP Settings*).
+   - **E-mail:** de ingebouwde e-maildienst van Supabase verstuurt maar **2 mails per uur** en mailt **alleen naar leden van je Supabase-team**. Andere adressen krijgen geen uitnodiging (fout `email_address_not_authorized`). Koppel daarom een eigen SMTP-dienst (*Authentication › Emails › SMTP Settings*). Daarna wordt de limiet 30 mails per uur; je past ze aan onder *Authentication › Rate Limits*. Zonder SMTP kun je in *Beheer › Gebruikers* ook **Link kopiëren** gebruiken en de link zelf doorsturen.
 4. **Data API** (Project Settings › Data API): laat enkel het schema `public` blootgesteld.
 5. **Eerste beheerder maken:**
    - Nodig jezelf uit via *Authentication › Users › Invite user*.
@@ -94,7 +95,11 @@ De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het 
 
 ## 4. Gebruik
 
-- **Gebruikers uitnodigen of deactiveren:** Beheer › Gebruikers. Een gedeactiveerde gebruiker kan niet meer aanmelden en ziet niets meer, ook niet met een nog geldige sessie.
+- **Gebruikers beheren:** Beheer › Gebruikers.
+  - *Uitnodigen* stuurt een mail. *Link kopiëren* maakt dezelfde link zonder mail, om zelf door te sturen.
+  - *Opnieuw uitnodigen* verschijnt zolang iemand zijn uitnodiging nog niet aanvaard heeft.
+  - *Deactiveren*: die persoon kan niet meer aanmelden en ziet niets meer, ook niet met een nog geldige sessie. *Activeren* zet dat terug.
+  - *Verwijderen* wist het account en alle oefengegevens van die persoon definitief.
 - **Vragen importeren of bijwerken (Excel):** Beheer › Importeren.
   1. Kies het vak. Download het **lege sjabloon**, of **exporteer de vragen van dat vak** om ze aan te passen.
   2. Vul één rij per vraag in (het tabblad *Uitleg* in het bestand beschrijft elke kolom):
@@ -120,13 +125,23 @@ De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het 
   npm run word-naar-excel -- <uitvoermap-buiten-de-repo> pad/naar/*.docx
   ```
   Dubbels worden weggelaten. Vragen met minder dan twee antwoordmogelijkheden komen in een apart tabblad *Onvolledig*, dat niet geïmporteerd wordt.
+- **Dubbels:** de import herkent een vraag die al bestaat in hetzelfde vak (zelfde vraag en antwoordmogelijkheden, los van hoofdletters, accenten, leestekens, volgorde van de antwoorden en een nummer vooraan zoals "(nr.12)"). Zo'n rij wordt overgeslagen (*bestaat al – overgeslagen*), of de bestaande vraag wordt aangevuld als Excel een juist antwoord, uitleg of afbeelding heeft die nog ontbrak (*bestaat al – aanvullen*). Dubbels binnen één bestand worden één keer toegevoegd.
+  *Beheer › Dubbels › Dubbels zoeken* toont echte dubbels en bijna-dubbels (zelfde tekst, licht andere antwoorden of een ander juist antwoord). *Samenvoegen* downloadt eerst een back-up van de hele vragenbank. Daarna gaan antwoordgeschiedenis, statistieken, vlaggen, notities en meldingen naar de vraag die blijft. Elke verwijderde vraag wordt ook in de tabel `question_merge_log` bewaard.
 - **Vragen beheren:** Beheer › Vragen. Je kunt vragen toevoegen, bewerken, op inactief of onvolledig zetten, afbeeldingen toevoegen en de volledige bank exporteren als JSON (inclusief antwoorden: bewaar die export veilig).
 - **Meldingen:** Beheer › Meldingen. Hier komen de fouten die gebruikers bij een vraag melden.
 - **Vakken en onderdelen:** Beheer › Vakken. Je kunt per vak de slaaggrens en het aantal seconden per examenvraag instellen.
 
 ---
 
-## 5. Lokaal ontwikkelen
+## 5. Supabase wakker houden
+
+Supabase pauzeert een gratis project na 7 dagen met weinig activiteit op de database. De functie `netlify/functions/keep-alive.ts` is een **Netlify Scheduled Function**: Netlify voert ze om de 6 uur uit en ze leest één rij uit de database. Ze gebruikt `SUPABASE_URL` en `SUPABASE_SERVICE_ROLE_KEY`, die al ingesteld zijn. Je ziet ze in Netlify onder *Logs › Functions › keep-alive* (met "Next run" en de logregels).
+
+Wordt het project toch gepauzeerd, dan blijven alle gegevens bewaard. Zet het weer aan via het Supabase-dashboard › project › **Resume project**. Het gratis abonnement maakt geen automatische back-ups: exporteer af en toe via *Beheer › Vragen › Volledige bank exporteren (JSON)*.
+
+---
+
+## 6. Lokaal ontwikkelen
 
 ```bash
 npm install
@@ -174,7 +189,7 @@ De tests maken telkens een nieuwe databank `ppl_test` aan en voeren alle migrati
 
 ---
 
-## 6. Beveiligingsreview: wat is gedekt en wat niet
+## 7. Beveiligingsreview: wat is gedekt en wat niet
 
 **Gedekt en getest:** RLS op alle tabellen; anon heeft niets; geen toegang tot andermans gegevens; geen schrijfrechten op inhoud voor gewone gebruikers; geen antwoorden tijdens een examen (ook niet via de vragenbank, oefentests of flashcards); nakijken en de klok op de server; privé opslag met ondertekende links; gedeactiveerde gebruikers zien niets; de functies weigeren een ontbrekend of ongeldig JWT en niet-admins; de service-sleutel komt niet in de bundel (`scripts/check-bundle.mjs` controleert dat automatisch na elke build en laat de build anders falen).
 

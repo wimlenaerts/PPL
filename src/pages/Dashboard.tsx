@@ -161,6 +161,38 @@ function SubjectScores({ subjects }: { subjects: DashboardData['subjects'] }) {
   )
 }
 
+interface SubjectCount { id: string; code: number; name: string; actief: number; onvolledig: number | null; inactief: number | null }
+
+/** Hoeveel vragen er per vak in de vragenbank staan (beheerder ziet ook verborgen vragen). */
+function QuestionCounts() {
+  const counts = useQuery({ queryKey: ['subject-question-counts'], queryFn: () => rpc<SubjectCount[]>('subject_question_counts'), refetchOnMount: 'always' })
+  if (counts.isLoading) return <section className="card"><Spinner /></section>
+  if (counts.error) return <section className="card"><ErrorBox error={counts.error} /></section>
+  const rows = counts.data ?? []
+  const admin = rows.some((r) => r.inactief !== null)
+  const total = rows.reduce((a, r) => a + r.actief, 0)
+  return (
+    <section className="card overflow-x-auto">
+      <h2 className="mb-1 font-semibold">Vragen per vak</h2>
+      <p className="mb-3 text-xs muted">{total} vragen beschikbaar om te oefenen.{admin ? ' Onvolledig = nog geen juist antwoord; inactief = verborgen. Die zie je enkel als beheerder.' : ''}</p>
+      <table className="table">
+        <thead>
+          <tr><th>Vak</th><th className="text-right">Beschikbaar</th>{admin && <><th className="text-right">Onvolledig</th><th className="text-right">Inactief</th></>}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td><span className="mr-1 font-mono muted">{r.code}</span>{r.name}</td>
+              <td className="text-right tabular-nums">{r.actief || <span className="muted">0</span>}</td>
+              {admin && <><td className="text-right tabular-nums">{r.onvolledig || <span className="muted">0</span>}</td><td className="text-right tabular-nums">{r.inactief || <span className="muted">0</span>}</td></>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
 function WrongQuestions({ counts, starter }: { counts: ListCount[]; starter: ReturnType<typeof useStarter> }) {
   const withWrong = counts.filter((c) => c.fout > 0)
   const total = withWrong.reduce((a, c) => a + c.fout, 0)
@@ -283,6 +315,8 @@ export default function Dashboard() {
       </div>
 
       <WrongQuestions counts={counts.data ?? []} starter={starter} />
+
+      <QuestionCounts />
     </div>
   )
 }

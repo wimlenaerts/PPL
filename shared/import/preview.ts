@@ -1,12 +1,12 @@
 /** Gedeelde typen tussen de import-functions en de beheerpagina (Excel-import). */
 
-export type RowAction = 'nieuw' | 'bijwerken' | 'ongewijzigd' | 'bestaat_al' | 'fout'
+export type RowAction = 'nieuw' | 'bijwerken' | 'aanvullen' | 'ongewijzigd' | 'bestaat_al' | 'dubbel_in_bestand' | 'fout'
 
 export interface PreviewRow {
   /** rijnummer in Excel */
   row: number
   action: RowAction
-  /** id van de bestaande vraag (bijwerken / ongewijzigd / bestaat_al) */
+  /** id van de bestaande vraag (bijwerken / aanvullen / ongewijzigd / bestaat_al) */
   id: string | null
   text: string
   options: string[]

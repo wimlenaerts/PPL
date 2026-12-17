@@ -10,10 +10,14 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E']
 const ACTION: Record<RowAction, [string, string]> = {
   nieuw: ['nieuw', 'chip-ok'],
   bijwerken: ['bijwerken', 'chip-info'],
+  aanvullen: ['bestaat al – aanvullen', 'chip-info'],
   ongewijzigd: ['ongewijzigd', 'chip-neutral'],
-  bestaat_al: ['bestaat al', 'chip-neutral'],
+  bestaat_al: ['bestaat al – overgeslagen', 'chip-neutral'],
+  dubbel_in_bestand: ['dubbel in bestand – overgeslagen', 'chip-neutral'],
   fout: ['fout', 'chip-bad'],
 }
+/** rijen die iets wegschrijven */
+const importable = (a: RowAction) => a === 'nieuw' || a === 'bijwerken' || a === 'aanvullen'
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 interface Batch {
@@ -103,7 +107,7 @@ export default function AdminImport() {
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [include, setInclude] = useState<Record<number, boolean>>({})
   const [open, setOpen] = useState<number | null>(null)
-  const [filter, setFilter] = useState<'alle' | 'import' | 'fout'>('alle')
+  const [filter, setFilter] = useState<'alle' | 'import' | 'dubbel' | 'fout'>('alle')
   const [result, setResult] = useState<CommitResult | null>(null)
   const [inputKey, setInputKey] = useState(0)
   const subject = subjects.data?.find((s) => s.id === subjectId)
@@ -140,7 +144,7 @@ export default function AdminImport() {
       setBusy('Controleren…')
       const p = await callFunction<ImportPreview>('import-parse', { subject_id: subjectId, xlsx_path: xlsxPath, zip_path: zipPath, file_name: xlsx.name })
       setPreview(p)
-      setInclude(Object.fromEntries(p.rows.map((r) => [r.row, r.action === 'nieuw' || r.action === 'bijwerken'])))
+      setInclude(Object.fromEntries(p.rows.map((r) => [r.row, importable(r.action)])))
       setFilter(p.counts.fout ? 'fout' : 'alle')
     } catch (e) {
       setError(e)
@@ -149,19 +153,19 @@ export default function AdminImport() {
     }
   }
 
-  const selected = useMemo(() => preview?.rows.filter((r) => include[r.row] && (r.action === 'nieuw' || r.action === 'bijwerken')) ?? [], [preview, include])
-  const shown = preview?.rows.filter((r) => filter === 'alle' || (filter === 'fout' ? r.action === 'fout' : r.action === 'nieuw' || r.action === 'bijwerken')) ?? []
+  const selected = useMemo(() => preview?.rows.filter((r) => include[r.row] && importable(r.action)) ?? [], [preview, include])
+  const shown = preview?.rows.filter((r) => filter === 'alle' || (filter === 'fout' ? r.action === 'fout' : filter === 'dubbel' ? r.action === 'bestaat_al' || r.action === 'dubbel_in_bestand' || r.action === 'aanvullen' : importable(r.action))) ?? []
 
   async function commit() {
     if (!preview || !selected.length) return
     const n = selected.filter((r) => r.action === 'nieuw').length
     const u = selected.length - n
-    if (!confirm(`${n} nieuwe vragen toevoegen en ${u} bestaande bijwerken in ${subject?.code} ${subject?.name}?`)) return
+    if (!confirm(`${n} nieuwe vragen toevoegen en ${u} bestaande bijwerken of aanvullen in ${subject?.code} ${subject?.name}?`)) return
     setError(null)
     try {
       setBusy('Opslaan…')
       const rows: CommitRow[] = selected.map((r) => ({
-        row: r.row, id: r.action === 'bijwerken' ? r.id : null, text: r.text, options: r.options, correct_index: r.correct_index,
+        row: r.row, id: r.action === 'nieuw' ? null : r.id, text: r.text, options: r.options, correct_index: r.correct_index,
         answer_confirmed: r.answer_confirmed, explanation: r.explanation, images: r.images, status: r.status,
       }))
       setResult(await callFunction<CommitResult>('import-commit', { batch_id: preview.batch_id, rows }))
@@ -236,23 +240,31 @@ export default function AdminImport() {
               ))}
             </div>
           </div>
+          <p className="text-sm" aria-live="polite">
+            <strong>{preview.counts.nieuw}</strong> nieuw · <strong>{preview.counts.bijwerken + preview.counts.aanvullen}</strong> bijgewerkt
+            {preview.counts.aanvullen ? <span className="muted"> (waarvan {preview.counts.aanvullen} aangevuld)</span> : null}
+            {' '}· <strong>{preview.counts.bestaat_al + preview.counts.dubbel_in_bestand}</strong> overgeslagen als dubbel
+            {preview.counts.ongewijzigd ? <> · <strong>{preview.counts.ongewijzigd}</strong> ongewijzigd</> : null}
+            {' '}· <strong>{preview.counts.fout}</strong> fout
+          </p>
           {preview.problems.length > 0 && (
             <Notice tone="warn"><ul className="list-disc pl-4">{preview.problems.map((p, i) => <li key={i}>{p}</li>)}</ul></Notice>
           )}
           {preview.counts.fout > 0 && <p className="text-sm text-red-700 dark:text-red-400">Rijen met een fout worden niet geïmporteerd. Verbeter ze in Excel en upload opnieuw, of importeer eerst de rest.</p>}
           <Seg value={filter} onChange={setFilter} label="Filter" options={[
             { value: 'alle', label: `Alle (${preview.rows.length})` },
-            { value: 'import', label: `Te importeren (${preview.counts.nieuw + preview.counts.bijwerken})` },
+            { value: 'import', label: `Te importeren (${preview.counts.nieuw + preview.counts.bijwerken + preview.counts.aanvullen})` },
+            { value: 'dubbel', label: `Bestaat al (${preview.counts.bestaat_al + preview.counts.dubbel_in_bestand + preview.counts.aanvullen})` },
             { value: 'fout', label: `Fouten (${preview.counts.fout})` },
           ]} />
           {shown.length === 0 ? <Empty>Geen rijen.</Empty> : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {shown.map((r) => {
-                const importable = r.action === 'nieuw' || r.action === 'bijwerken'
+                const canImport = importable(r.action)
                 return (
                   <li key={r.row} className="py-2">
                     <div className="flex items-start gap-3">
-                      <input type="checkbox" className="mt-1" disabled={!importable} checked={!!include[r.row] && importable}
+                      <input type="checkbox" className="mt-1" disabled={!canImport} checked={!!include[r.row] && canImport}
                         onChange={(e) => setInclude({ ...include, [r.row]: e.target.checked })} aria-label={`Rij ${r.row} importeren`} />
                       <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === r.row ? null : r.row)} aria-expanded={open === r.row}>
                         <div className="flex flex-wrap items-center gap-2 text-xs">
