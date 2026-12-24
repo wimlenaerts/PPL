@@ -45,6 +45,7 @@ De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het 
      npx supabase db push
      ```
    - Of zonder CLI: kopieer elk bestand (`…0001_schema.sql` t.e.m. `…0007_dubbels.sql`) één voor één in **SQL Editor** en voer het uit.
+   - Daarna `…0009_extra_velden.sql` (extra velden per vraag: vraagcode, thema, bron, extra uitleg, …).
    - **`…0008_dubbels_uniek.sql` pas later:** voer dit pas uit nadat *Beheer › Dubbels* geen echte dubbels meer toont. Staan er nog dubbels in, dan stopt het script met een melding en verandert er niets.
 
    Daarmee bestaan alle tabellen, RLS-regels, functies, de twee privé buckets (`question-images` en `imports`) en de vakken 10 t.e.m. 90.

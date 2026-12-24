@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { readImageZip, type ZipImage } from '../../shared/import/imageZip'
-import { cleanImageName } from '../../shared/import/excelQuestions'
+import { CODE_RE, cleanImageName, emptyMeta, type QuestionMeta } from '../../shared/import/excelQuestions'
 import type { CommitResult } from '../../shared/import/preview'
 import { HttpError, handler, json, readJson, requireCaller } from '../lib/server'
 import { download, loadExisting } from '../lib/imports'
@@ -26,6 +26,15 @@ const Row = z
     explanation: z.string().trim().max(5000).nullable(),
     images: z.array(z.string().max(100)).max(10),
     status: z.enum(['actief', 'inactief']),
+    meta: z.object({
+      question_code: z.string().trim().toUpperCase().regex(CODE_RE).nullable(),
+      topic: z.string().trim().max(100).nullable(),
+      source: z.string().trim().max(100).nullable(),
+      source_detail: z.string().trim().max(300).nullable(),
+      extra_explanation: z.string().trim().max(10000).nullable(),
+      fixed_order: z.boolean().nullable(),
+      added_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    }).optional(),
   })
   .refine((x) => x.correct_index === null || x.correct_index < x.options.length, 'Juist antwoord bestaat niet')
   .refine((x) => x.images.every((n) => n === cleanImageName(n) && /\.(png|jpe?g|gif|webp)$/i.test(n)), 'Ongeldige afbeeldingsnaam')
@@ -62,7 +71,7 @@ export default handler(async (req) => {
   }
 
   const uploadedNew: string[] = []
-  const payload: { id: string; text: string; options: string[]; correct_index: number | null; answer_confirmed: boolean; explanation: string | null; status: string; images: string[] }[] = []
+  const payload: { id: string; text: string; options: string[]; correct_index: number | null; answer_confirmed: boolean; explanation: string | null; status: string; images: string[]; meta: Partial<QuestionMeta> }[] = []
   const rowOf = new Map<number, number>()
   for (const r of body.rows) {
     const qid = r.id ?? randomUUID()
@@ -84,6 +93,8 @@ export default handler(async (req) => {
     payload.push({
       id: qid, text: r.text, options: r.options, correct_index: r.correct_index,
       answer_confirmed: r.answer_confirmed, explanation: r.explanation, status: r.status, images: paths,
+      // enkel ingevulde extra velden: een lege cel wist niets
+      meta: Object.fromEntries(Object.entries(r.meta ?? emptyMeta()).filter(([, v]) => v !== null)),
     })
   }
 

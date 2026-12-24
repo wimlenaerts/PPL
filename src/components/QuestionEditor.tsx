@@ -61,7 +61,7 @@ export default function QuestionEditor({
       </label>
       <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
         <div>
-          <label className="label">Onderwerp (optioneel)</label>
+          <label className="label">Thema (optioneel)</label>
           <input className="input" maxLength={100} value={v.topic ?? ''} onChange={(e) => upd({ topic: e.target.value || null })} />
         </div>
         <div>

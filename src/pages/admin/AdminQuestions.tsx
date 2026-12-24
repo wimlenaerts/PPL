@@ -17,6 +17,52 @@ interface AdminQuestion {
   status: QuestionStatus; answer_confirmed: boolean
   options: { id: string; text: string }[]; correct_option_id: string | null; explanation: string | null
   images: { id: string; path: string }[]
+  question_code: string | null; source: string | null; source_detail: string | null
+  fixed_order: boolean; added_on: string | null; match_key: string | null; extra_explanation: string | null
+}
+
+interface Meta { question_code: string; source: string; source_detail: string; fixed_order: boolean; added_on: string; extra_explanation: string }
+const EMPTY_META: Meta = { question_code: '', source: '', source_detail: '', fixed_order: false, added_on: '', extra_explanation: '' }
+const CODE_RE = /^[A-Z0-9][A-Z0-9._-]{0,39}$/
+
+/** Extra gegevens van een vraag: vraagcode, bron, volgorde, datum en extra uitleg. */
+function MetaFields({ value, onChange, matchKey }: { value: Meta; onChange: (m: Meta) => void; matchKey: string | null }) {
+  const upd = (patch: Partial<Meta>) => onChange({ ...value, ...patch })
+  return (
+    <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+      <legend className="px-1 text-sm font-semibold">Extra gegevens</legend>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <label className="label" htmlFor="qe-code">Vraagcode</label>
+          <input id="qe-code" className="input font-mono" maxLength={40} placeholder="bv. MET-012" value={value.question_code}
+            onChange={(e) => upd({ question_code: e.target.value.toUpperCase() })} aria-describedby="qe-code-help" />
+          <p id="qe-code-help" className="mt-1 text-xs muted">Vaste code, uniek per vak. Niet meer wijzigen als ze in je Excel staat.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="qe-bron">Bron</label>
+          <input id="qe-bron" className="input" maxLength={100} placeholder="bv. Proefexamen" value={value.source} onChange={(e) => upd({ source: e.target.value })} />
+        </div>
+        <div>
+          <label className="label" htmlFor="qe-toegevoegd">Toegevoegd op</label>
+          <input id="qe-toegevoegd" className="input" type="date" value={value.added_on} onChange={(e) => upd({ added_on: e.target.value })} />
+        </div>
+      </div>
+      <div>
+        <label className="label" htmlFor="qe-brondetail">Bron (detail)</label>
+        <input id="qe-brondetail" className="input" maxLength={300} placeholder="bv. school, maand en vraagnummer" value={value.source_detail} onChange={(e) => upd({ source_detail: e.target.value })} />
+      </div>
+      <div>
+        <label className="label" htmlFor="qe-extra">Extra uitleg</label>
+        <textarea id="qe-extra" className="input min-h-28" maxLength={10000} value={value.extra_explanation} onChange={(e) => upd({ extra_explanation: e.target.value })} />
+        <p className="mt-1 text-xs muted">Verdieping na het antwoorden. Meerdere alinea's mogen. Een zin die met "Let op:" begint, valt op.</p>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={value.fixed_order} onChange={(e) => upd({ fixed_order: e.target.checked })} />
+        Vaste volgorde: de antwoorden niet door elkaar zetten (bv. bij "Idem als A")
+      </label>
+      {matchKey && <p className="text-xs muted">match_sleutel: <span className="font-mono">{matchKey}</span> (automatisch berekend)</p>}
+    </fieldset>
+  )
 }
 
 /** Vraag bewerken of nieuw aanmaken (id = null). */
@@ -30,6 +76,8 @@ export function QuestionEdit({ id, defaultSubject, onClose }: { id: string | nul
   const [edit, setEdit] = useState<EditableQuestion>({ text: '', options: ['', '', '', ''], correct_index: null, answer_confirmed: true, explanation: null, topic: null })
   const [optionIds, setOptionIds] = useState<(string | null)[]>([])
   const [images, setImages] = useState<{ id: string; path: string }[]>([])
+  const [meta, setMeta] = useState<Meta>(EMPTY_META)
+  const [matchKey, setMatchKey] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -43,6 +91,11 @@ export function QuestionEdit({ id, defaultSubject, onClose }: { id: string | nul
       setStatus(q.status)
       setOptionIds(q.options.map((o) => o.id))
       setImages(q.images)
+      setMeta({
+        question_code: q.question_code ?? '', source: q.source ?? '', source_detail: q.source_detail ?? '',
+        fixed_order: q.fixed_order, added_on: q.added_on?.slice(0, 10) ?? '', extra_explanation: q.extra_explanation ?? '',
+      })
+      setMatchKey(q.match_key)
       setEdit({
         text: q.text, options: q.options.map((o) => o.text),
         correct_index: q.correct_option_id ? q.options.findIndex((o) => o.id === q.correct_option_id) : null,
@@ -73,6 +126,8 @@ export function QuestionEdit({ id, defaultSubject, onClose }: { id: string | nul
   async function save() {
     const problems = editableProblems(edit)
     if (!subjectId) problems.push('kies een vak')
+    const code = meta.question_code.trim()
+    if (code && !CODE_RE.test(code)) problems.push('vraagcode: enkel letters, cijfers, punt, - en _ (max. 40 tekens)')
     if (problems.length) return setError(problems.join(', '))
     setBusy(true)
     setError(null)
@@ -83,6 +138,8 @@ export function QuestionEdit({ id, defaultSubject, onClose }: { id: string | nul
           id: qid, subject_id: subjectId, section_id: sectionId || null, topic: edit.topic, text: edit.text, status,
           answer_confirmed: edit.answer_confirmed, explanation: edit.explanation, correct_index: edit.correct_index,
           options: edit.options.map((t, i) => ({ id: optionIds[i] ?? null, text: t })),
+          question_code: code, source: meta.source, source_detail: meta.source_detail,
+          fixed_order: meta.fixed_order, added_on: meta.added_on, extra_explanation: meta.extra_explanation,
         },
       })
       qc.invalidateQueries({ queryKey: ['admin-questions'] })
@@ -151,6 +208,7 @@ export function QuestionEdit({ id, defaultSubject, onClose }: { id: string | nul
         </div>
       </div>
       <QuestionEditor value={edit} onChange={onEdit} />
+      <MetaFields value={meta} onChange={setMeta} matchKey={matchKey} />
       <div className="space-y-2">
         <span className="label">Afbeeldingen</span>
         {!qid ? <p className="text-sm muted">Bewaar de vraag eerst om afbeeldingen toe te voegen.</p> : (
@@ -195,16 +253,19 @@ export default function AdminQuestions() {
     queryFn: async () => {
       let query = supabase
         .from('questions')
-        .select('id, text, status, subject_id, answer_confirmed, created_at', { count: 'exact' })
+        .select('id, text, status, subject_id, answer_confirmed, created_at, question_code, topic', { count: 'exact' })
         .order('created_at', { ascending: false })
         .order('id')
         .range(page * PAGE, page * PAGE + PAGE - 1)
       if (subjectId) query = query.eq('subject_id', subjectId)
       if (status) query = query.eq('status', status)
-      if (q) query = query.ilike('text', `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`)
+      if (q) {
+        const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`
+        query = /[,()"]/.test(q) ? query.ilike('text', like) : query.or(`text.ilike.${like},question_code.ilike.${like}`)
+      }
       const { data, error, count } = await query
       if (error) throw error
-      return { rows: data as { id: string; text: string; status: QuestionStatus; subject_id: string; answer_confirmed: boolean }[], count: count ?? 0 }
+      return { rows: data as { id: string; text: string; status: QuestionStatus; subject_id: string; answer_confirmed: boolean; question_code: string | null; topic: string | null }[], count: count ?? 0 }
     },
   })
   const pages = Math.max(1, Math.ceil((list.data?.count ?? 0) / PAGE))
@@ -249,7 +310,7 @@ export default function AdminQuestions() {
             </select>
           </div>
           <div>
-            <label className="label" htmlFor="aq-zoek">Zoeken in vraagtekst</label>
+            <label className="label" htmlFor="aq-zoek">Zoeken in vraagtekst of vraagcode</label>
             <input id="aq-zoek" className="input" type="search" maxLength={200} value={input} onChange={(e) => setInput(e.target.value)} />
           </div>
         </div>
@@ -268,6 +329,8 @@ export default function AdminQuestions() {
                 <PlainText text={r.text} className="line-clamp-2" />
                 <div className="mt-1 flex flex-wrap gap-2 text-xs">
                   <span className="muted">vak {subjects.data?.find((s) => s.id === r.subject_id)?.code}</span>
+                  {r.question_code && <span className="chip chip-neutral font-mono">{r.question_code}</span>}
+                  {r.topic && <span className="muted"><PlainText text={r.topic} /></span>}
                   <span className={`chip ${r.status === 'actief' ? 'chip-ok' : r.status === 'onvolledig' ? 'chip-warn' : 'chip-neutral'}`}>{STATUS_LABEL[r.status]}</span>
                   {!r.answer_confirmed && <span className="chip chip-warn">niet bevestigd</span>}
                 </div>

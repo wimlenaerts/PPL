@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { findDuplicates, fingerprintSource, fpNorm, fpQuestionNorm, type DupQuestion } from '../../shared/import/dedup'
 import { classifyRows, type ExistingQuestion } from '../../shared/import/classify'
-import type { ExcelRow } from '../../shared/import/excelQuestions'
+import { emptyMeta, type ExcelRow } from '../../shared/import/excelQuestions'
 
 describe('normalisatie', () => {
   it('kleine letters, zonder accenten, leestekens en dubbele spaties', () => {
@@ -82,11 +82,11 @@ describe('dubbels zoeken', () => {
 let rowNr = 1
 const row = (o: Partial<ExcelRow> = {}): ExcelRow => ({
   row: ++rowNr, id: null, text: 'Vraag?', options: ['a', 'b', 'c'], correct_index: 0, answer_confirmed: true,
-  explanation: null, images: [], status: 'actief', errors: [], warnings: [], ...o,
+  explanation: null, images: [], status: 'actief', meta: emptyMeta(), match_key: null, errors: [], warnings: [], ...o,
 })
 const existing = (o: Partial<ExistingQuestion> = {}): ExistingQuestion => ({
   id: 'bestaand', subject_id: 'S', text: 'Vraag?', status: 'actief', answer_confirmed: true,
-  options: ['a', 'b', 'c'], correct_index: 0, explanation: null, images: [], ...o,
+  options: ['a', 'b', 'c'], correct_index: 0, explanation: null, images: [], meta: { ...emptyMeta(), fixed_order: false }, ...o,
 })
 const classify = (rows: ExcelRow[], matchByRow = new Map<number, ExistingQuestion>(), byId = new Map<string, ExistingQuestion>(), zip: string[] = []) =>
   classifyRows({ subjectId: 'S', rows, byId, matchByRow, zipNames: new Set(zip), hasZip: zip.length > 0 })
