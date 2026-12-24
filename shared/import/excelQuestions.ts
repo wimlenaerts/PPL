@@ -35,6 +35,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i
 export const CODE_RE = /^[A-Z0-9][A-Z0-9._-]{0,39}$/
 
+export { CODE_PREFIX, codePrefixWarning } from './codes'
+
 /** Extra velden per vraag. null = leeg in Excel (wist nooit iets bij een import). */
 export interface QuestionMeta {
   question_code: string | null

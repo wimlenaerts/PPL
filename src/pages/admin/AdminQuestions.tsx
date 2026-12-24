@@ -7,6 +7,7 @@ import type { QuestionStatus } from '../../lib/types'
 import { Empty, ErrorBox, PlainText, Spinner } from '../../components/ui'
 import QuestionEditor, { editableProblems, type EditableQuestion } from '../../components/QuestionEditor'
 import QuestionImages from '../../components/QuestionImages'
+import { codePrefixWarning } from '../../../shared/import/codes'
 
 const PAGE = 25
 const STATUS_LABEL: Record<QuestionStatus, string> = { actief: 'actief', onvolledig: 'onvolledig', inactief: 'inactief' }
@@ -129,6 +130,9 @@ export function QuestionEdit({ id, defaultSubject, onClose }: { id: string | nul
     const code = meta.question_code.trim()
     if (code && !CODE_RE.test(code)) problems.push('vraagcode: enkel letters, cijfers, punt, - en _ (max. 40 tekens)')
     if (problems.length) return setError(problems.join(', '))
+    const subj = subjects.data?.find((s) => s.id === subjectId)
+    const warn = codePrefixWarning(code, subj?.code, subj?.name)
+    if (warn && !confirm(`${warn}\n\nToch opslaan?`)) return
     setBusy(true)
     setError(null)
     setMsg(null)
@@ -328,7 +332,7 @@ export default function AdminQuestions() {
               <div className="min-w-0 flex-1">
                 <PlainText text={r.text} className="line-clamp-2" />
                 <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                  <span className="muted">vak {subjects.data?.find((s) => s.id === r.subject_id)?.code}</span>
+                  <span className="muted">{subjects.data?.find((s) => s.id === r.subject_id)?.name ?? 'onbekend vak'}</span>
                   {r.question_code && <span className="chip chip-neutral font-mono">{r.question_code}</span>}
                   {r.topic && <span className="muted"><PlainText text={r.topic} /></span>}
                   <span className={`chip ${r.status === 'actief' ? 'chip-ok' : r.status === 'onvolledig' ? 'chip-warn' : 'chip-neutral'}`}>{STATUS_LABEL[r.status]}</span>

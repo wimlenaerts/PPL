@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 import { readXlsx } from '../../shared/import/xlsx'
-import { parseQuestionSheet } from '../../shared/import/excelQuestions'
+import { codePrefixWarning, parseQuestionSheet } from '../../shared/import/excelQuestions'
 import { readImageZip } from '../../shared/import/imageZip'
 import type { ImportPreview } from '../../shared/import/preview'
 import { classifyRows, type ExistingQuestion } from '../../shared/import/classify'
@@ -25,7 +25,7 @@ export default handler(async (req) => {
   const body = Body.parse(await readJson(req, 10_000))
   const { db } = caller
 
-  const { data: subject } = await db.from('subjects').select('id').eq('id', body.subject_id).maybeSingle()
+  const { data: subject } = await db.from('subjects').select('id, code, name').eq('id', body.subject_id).maybeSingle()
   if (!subject) throw new HttpError(400, 'Onbekend vak')
 
   let sheet
@@ -36,6 +36,10 @@ export default handler(async (req) => {
     throw new HttpError(400, (e as Error).message || 'Het Excel-bestand kon niet gelezen worden')
   }
   const problems = [...sheet.problems]
+  for (const r of sheet.rows) {
+    const w = codePrefixWarning(r.meta.question_code, subject.code, subject.name)
+    if (w) r.warnings.push(w)
+  }
 
   let zipNames = new Set<string>()
   if (body.zip_path) {
