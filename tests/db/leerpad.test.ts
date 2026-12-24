@@ -123,3 +123,18 @@ describe('leerpad', () => {
     expect(await errorOf(user(U), `insert into public.learn_days (user_id, day, points) values ($1, current_date, 9999)`, [U])).toMatch(/permission denied/)
   })
 })
+
+describe('dubbels samenvoegen met leerpad', () => {
+  it('niveaus en leerpad-antwoorden gaan mee naar de vraag die blijft', async () => {
+    const keep = await createQuestion(ADMIN, SUBJECT, 'Wat is een VOR?', ['Radiobaken', 'Kaart'], 0)
+    const dup = (await run<{ id: string }>(SUPER, `insert into public.questions (subject_id, text, status, content_hash) values ($1, 'Wat is een VOR-baken?', 'inactief', repeat('b', 64)) returning id`, [SUBJECT])).rows[0].id
+    await run(SUPER, `insert into public.question_options (question_id, text, position) values ($1, 'Radiobaken', 0), ($1, 'Kaart', 1)`, [dup])
+    await run(SUPER, `insert into public.learn_items (user_id, question_id, level, due_on, seen) values ($1, $2, 3, current_date, 4)`, [U, dup])
+    const lesson = (await run<{ id: string }>(SUPER, `insert into public.learn_lessons (user_id, subject_id, kind, questions, queue) values ($1, $2, 'herhaling', array[$3::uuid], array[$3::uuid]) returning id`, [U, SUBJECT, dup])).rows[0].id
+    await run(SUPER, `insert into public.learn_answers (lesson_id, user_id, question_id, is_correct) values ($1, $2, $3, true)`, [lesson, U, dup])
+    await run(user(ADMIN), `select public.admin_merge_questions($1, $2::uuid[])`, [keep, [dup]])
+    const it = (await run(SUPER, `select level, seen from public.learn_items where user_id = $1 and question_id = $2`, [U, keep])).rows[0]
+    expect(it).toEqual({ level: 3, seen: 4 })
+    expect((await run(SUPER, `select count(*)::int as n from public.learn_answers where question_id = $1`, [keep])).rows[0].n).toBe(1)
+  })
+})
