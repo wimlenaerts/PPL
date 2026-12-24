@@ -1,0 +1,105 @@
+# Testdatabase opbouwen en vullen met een kopie van de echte gegevens:
+# GitHub › Actions › "Database: kopie naar test" › Run workflow.
+#
+#  1. voert de migraties uit in de TESTdatabase (enkel de nieuwe);
+#  2. maakt een back-up van de echte database (enkel lezen);
+#  3. wist de testdatabase en zet die kopie erin, met de gebruikersaccounts;
+#  4. kopieert de afbeeldingen naar de testopslag.
+# De echte database wordt NOOIT gewijzigd.
+name: "Database: kopie naar test"
+
+on:
+  workflow_dispatch:
+    inputs:
+      bevestiging:
+        description: "Typ TEST om de testdatabase te overschrijven"
+        required: true
+      overslaan:
+        description: "Migraties die de echte database nog niet heeft (niet uitvoeren in test)"
+        required: false
+        default: "20261217000008_dubbels_uniek.sql"
+      enkel_migraties:
+        description: "Enkel de migraties uitvoeren, geen kopie maken"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Bevestiging
+        if: inputs.bevestiging != 'TEST'
+        run: |
+          echo "::error::Typ TEST in het veld bevestiging."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: PostgreSQL-hulpprogramma's installeren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Geheimen controleren
+        env:
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+          TEST_DB_URL: ${{ secrets.TEST_DB_URL }}
+        run: |
+          [ -n "$TEST_DB_URL" ] || { echo "::error::Het geheim TEST_DB_URL ontbreekt"; exit 1; }
+          [ -n "$PROD_DB_URL" ] || { echo "::error::Het geheim PROD_DB_URL ontbreekt"; exit 1; }
+          # nooit de echte database als test gebruiken
+          host() { echo "$1" | sed -E 's|^[a-z]+://([^:@/]+).*|\1|'; }
+          if [ "$PROD_DB_URL" = "$TEST_DB_URL" ] || [ "$(host "$PROD_DB_URL")" = "$(host "$TEST_DB_URL")" ]; then
+            echo "::error::TEST_DB_URL wijst naar dezelfde database als PROD_DB_URL. Er is niets gewijzigd."
+            exit 1
+          fi
+
+      - name: Migraties uitvoeren in de testdatabase
+        env:
+          TEST_DB_URL: ${{ secrets.TEST_DB_URL }}
+          OVERSLAAN: ${{ inputs.overslaan }}
+        run: scripts/db/migrate.sh "$TEST_DB_URL" "$OVERSLAAN"
+
+      - name: Kopie van de echte database maken (enkel lezen)
+        if: ${{ !inputs.enkel_migraties }}
+        env:
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+        run: scripts/db/dump.sh "$PROD_DB_URL" kopie > /dev/null
+
+      - name: Kopie in de testdatabase zetten
+        if: ${{ !inputs.enkel_migraties }}
+        env:
+          TEST_DB_URL: ${{ secrets.TEST_DB_URL }}
+        run: scripts/db/restore.sh "$TEST_DB_URL" kopie
+
+      - name: Afbeeldingen kopiëren
+        if: ${{ !inputs.enkel_migraties }}
+        env:
+          PROD_SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
+          PROD_SERVICE_ROLE_KEY: ${{ secrets.PROD_SERVICE_ROLE_KEY }}
+          TEST_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
+          TEST_SERVICE_ROLE_KEY: ${{ secrets.TEST_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$PROD_SERVICE_ROLE_KEY" ] || [ -z "$TEST_SERVICE_ROLE_KEY" ]; then
+            echo "::warning::Geheimen voor de afbeeldingen ontbreken: afbeeldingen niet gekopieerd."
+            exit 0
+          fi
+          npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+          node scripts/db/copy-images.mjs
+
+      - name: Opruimen
+        if: always()
+        run: rm -rf kopie

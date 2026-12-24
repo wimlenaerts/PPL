@@ -1,0 +1,85 @@
+# Back-up van de echte database, met één klik te starten:
+# GitHub › Actions › "Database: back-up" › Run workflow.
+#
+# Het resultaat is een versleuteld bestand (AES-256, met het wachtwoord in
+# het geheim BACKUP_PASSPHRASE) dat 90 dagen bij deze run bewaard wordt.
+# Zonder dat wachtwoord is het onleesbaar, ook al is de repository openbaar.
+# Er wordt NIETS gewijzigd in de echte database: ze wordt enkel gelezen.
+name: "Database: back-up"
+
+on:
+  workflow_dispatch:
+    inputs:
+      reden:
+        description: "Waarom? (bv. vóór migratie 0009)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PostgreSQL-hulpprogramma's installeren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common gnupg
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Geheimen controleren
+        env:
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          [ -n "$PROD_DB_URL" ] || { echo "::error::Het geheim PROD_DB_URL ontbreekt (zie README, Testomgeving en back-ups)"; exit 1; }
+          [ "${#BACKUP_PASSPHRASE}" -ge 16 ] || { echo "::error::Het geheim BACKUP_PASSPHRASE ontbreekt of is korter dan 16 tekens"; exit 1; }
+
+      - name: Back-up maken
+        env:
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+        run: scripts/db/dump.sh "$PROD_DB_URL" backup
+
+      - name: Versleutelen
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          name="backup-$(date -u +%Y-%m-%d-%H%M)"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          tar -czf "$name.tar.gz" backup
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 \
+            -o "$name.tar.gz.gpg" "$name.tar.gz" <<< "$BACKUP_PASSPHRASE"
+          rm -rf backup "$name.tar.gz"
+
+      - name: Bewaren (90 dagen)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.tar.gz.gpg
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Samenvatting
+        env:
+          PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+          REDEN: ${{ inputs.reden }}
+        run: |
+          {
+            echo "### Back-up $NAME"
+            [ -n "$REDEN" ] && echo "Reden: $REDEN"
+            echo
+            echo "Aantal rijen per tabel op het moment van de back-up:"
+            echo '```'
+            psql "$PROD_DB_URL" -X -q -f scripts/db/counts.sql
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
