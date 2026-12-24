@@ -1,4 +1,5 @@
 /** Gedeelde typen tussen de import-functions en de beheerpagina (Excel-import). */
+import type { QuestionMeta } from './excelQuestions'
 
 export type RowAction = 'nieuw' | 'bijwerken' | 'aanvullen' | 'ongewijzigd' | 'bestaat_al' | 'dubbel_in_bestand' | 'fout'
 
@@ -16,6 +17,8 @@ export interface PreviewRow {
   /** bestandsnamen */
   images: string[]
   status: 'actief' | 'inactief'
+  /** extra velden die geschreven worden (null = niet wijzigen) */
+  meta: QuestionMeta
   /** wat er wijzigt t.o.v. de huidige vraag */
   changes: string[]
   errors: string[]
@@ -41,6 +44,7 @@ export interface CommitRow {
   explanation: string | null
   images: string[]
   status: 'actief' | 'inactief'
+  meta: QuestionMeta
 }
 
 export interface CommitResult {

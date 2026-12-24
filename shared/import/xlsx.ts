@@ -76,8 +76,31 @@ async function entryText(zip: JSZip, path: string): Promise<string | null> {
   return s
 }
 
-/** Leest het eerste werkblad als rijen met tekst (lege cellen = ''). */
-export async function readXlsx(data: ArrayBuffer | Uint8Array): Promise<string[][]> {
+/**
+ * Leest één werkblad als rijen met tekst (lege cellen = '').
+ * Standaard het blad "Vragen"; bestaat dat niet, dan het eerste blad.
+ */
+export async function readXlsx(data: ArrayBuffer | Uint8Array, sheetName = 'Vragen'): Promise<string[][]> {
+  const book = await openWorkbook(data)
+  const wanted = book.sheets.find((s) => s.name.trim().toLowerCase() === sheetName.toLowerCase()) ?? book.sheets[0]
+  return readSheet(book, wanted)
+}
+
+/** Namen van de werkbladen, in volgorde. */
+export async function sheetNames(data: ArrayBuffer | Uint8Array): Promise<string[]> {
+  return (await openWorkbook(data)).sheets.map((s) => s.name)
+}
+
+/** Leest een benoemd werkblad; null als het niet bestaat. */
+export async function readNamedSheet(data: ArrayBuffer | Uint8Array, sheetName: string): Promise<string[][] | null> {
+  const book = await openWorkbook(data)
+  const wanted = book.sheets.find((s) => s.name.trim().toLowerCase() === sheetName.toLowerCase())
+  return wanted ? readSheet(book, wanted) : null
+}
+
+interface Workbook { zip: JSZip; sheets: { name: string; path: string }[] }
+
+async function openWorkbook(data: ArrayBuffer | Uint8Array): Promise<Workbook> {
   let zip: JSZip
   try {
     zip = await JSZip.loadAsync(data)
@@ -86,17 +109,19 @@ export async function readXlsx(data: ArrayBuffer | Uint8Array): Promise<string[]
   }
   const wb = await entryText(zip, 'xl/workbook.xml')
   if (!wb) throw new Error('Dit is geen geldig Excel-bestand (.xlsx)')
-  const firstSheet = descendants(parseXml(wb), 'sheet')[0]
-  if (!firstSheet) throw new Error('Het Excel-bestand bevat geen werkblad')
-  const rid = firstSheet.getAttribute('r:id') ?? ''
-  let sheetPath = 'xl/worksheets/sheet1.xml'
-  const rels = await entryText(zip, 'xl/_rels/workbook.xml.rels')
-  if (rels) {
-    const rel = descendants(parseXml(rels), 'Relationship').find((r) => r.getAttribute('Id') === rid)
-    const target = rel?.getAttribute('Target')
-    if (target) sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`
-  }
+  const relsText = await entryText(zip, 'xl/_rels/workbook.xml.rels')
+  const rels = relsText ? descendants(parseXml(relsText), 'Relationship') : []
+  const sheets = descendants(parseXml(wb), 'sheet').map((el, i) => {
+    const rid = el.getAttribute('r:id') ?? ''
+    const target = rels.find((r) => r.getAttribute('Id') === rid)?.getAttribute('Target')
+    const path = target ? (target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`) : `xl/worksheets/sheet${i + 1}.xml`
+    return { name: el.getAttribute('name') ?? `Blad${i + 1}`, path }
+  })
+  if (!sheets.length) throw new Error('Het Excel-bestand bevat geen werkblad')
+  return { zip, sheets }
+}
 
+async function readSheet({ zip }: Workbook, { path: sheetPath }: { path: string }): Promise<string[][]> {
   const shared: string[] = []
   const sst = await entryText(zip, 'xl/sharedStrings.xml')
   if (sst) for (const si of children(parseXml(sst), 'si')) shared.push(richText(si))

@@ -12,7 +12,7 @@
  *  dubbel_in_bestand  zelfde vraag als een eerdere rij in dit bestand: overgeslagen
  *  fout               niet te importeren (reden in errors)
  */
-import type { ExcelRow } from './excelQuestions'
+import { META_KEYS, META_LABELS, emptyMeta, type ExcelRow, type QuestionMeta } from './excelQuestions'
 import type { PreviewRow, RowAction } from './preview'
 import { fingerprintSource, fpNorm } from './dedup'
 
@@ -27,6 +27,7 @@ export interface ExistingQuestion {
   explanation: string | null
   /** bestandsnamen (zonder map) */
   images: string[]
+  meta: QuestionMeta
 }
 
 export interface ClassifyInput {
@@ -60,7 +61,32 @@ export function differences(r: ExcelRow, q: ExistingQuestion): string[] {
   const newStatus = statusOf(r)
   if (newStatus !== q.status) ch.push(`status ${q.status} → ${newStatus}`)
   if (r.images.join('|') !== q.images.join('|')) ch.push('afbeeldingen')
+  for (const k of META_KEYS) {
+    if (r.meta[k] !== null && r.meta[k] !== q.meta[k]) ch.push(META_LABELS[k])
+  }
   return ch
+}
+
+/** Extra velden: lege velden in de vragenbank aanvullen, ingevulde behouden. */
+export function supplementMeta(r: ExcelRow, ex: ExistingQuestion) {
+  const meta = emptyMeta()
+  const changes: string[] = []
+  const warnings: string[] = []
+  for (const k of META_KEYS) {
+    const v = r.meta[k]
+    if (v === null || v === ex.meta[k]) continue
+    if (k === 'fixed_order') {
+      if (v === true) { meta.fixed_order = true; changes.push('vaste volgorde') }
+      continue
+    }
+    if (ex.meta[k] === null) {
+      ;(meta as unknown as Record<string, unknown>)[k] = v
+      changes.push(`${META_LABELS[k]} toegevoegd`)
+    } else {
+      warnings.push(`${META_LABELS[k][0].toUpperCase()}${META_LABELS[k].slice(1)} verschilt van de vragenbank; de huidige waarde blijft behouden.`)
+    }
+  }
+  return { meta, changes, warnings }
 }
 
 /** Wat een Excel-rij toevoegt aan een bestaande vraag, zonder iets te overschrijven. */
@@ -96,9 +122,12 @@ export function supplement(r: ExcelRow, ex: ExistingQuestion) {
     changes.push(r.images.length === 1 ? 'afbeelding toegevoegd' : 'afbeeldingen toegevoegd')
   }
   const status: 'actief' | 'inactief' = ex.status === 'inactief' ? 'inactief' : 'actief'
+  const m = supplementMeta(r, ex)
+  changes.push(...m.changes)
+  warnings.push(...m.warnings)
   return {
     changes, warnings,
-    row: { text: ex.text, options: ex.options, correct_index: ci, answer_confirmed: confirmed, explanation, images, status },
+    row: { text: ex.text, options: ex.options, correct_index: ci, answer_confirmed: confirmed, explanation, images, status, meta: m.meta },
   }
 }
 
@@ -111,7 +140,7 @@ export function classifyRows(input: ClassifyInput): { rows: PreviewRow[]; counts
     let action: RowAction = 'nieuw'
     let changes: string[] = []
     let id: string | null = r.id
-    let out = { text: r.text, options: r.options, correct_index: r.correct_index, answer_confirmed: r.answer_confirmed, explanation: r.explanation, images: r.images, status: r.status }
+    let out = { text: r.text, options: r.options, correct_index: r.correct_index, answer_confirmed: r.answer_confirmed, explanation: r.explanation, images: r.images, status: r.status, meta: r.meta }
 
     const ex = r.id ? input.byId.get(r.id) : undefined
     if (r.id && !ex) errors.push('Deze id bestaat niet (meer). Maak de id leeg om de rij als nieuwe vraag toe te voegen.')

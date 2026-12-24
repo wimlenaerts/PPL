@@ -1,6 +1,6 @@
 /**
  * Kopieert de afbeeldingen van de vragen (bucket question-images) van de
- * echte database naar de testdatabase. Leest enkel in de echte database.
+ * echte opslag naar de testopslag. Leest enkel in de echte opslag.
  *
  * Omgevingsvariabelen: PROD_SUPABASE_URL, PROD_SERVICE_ROLE_KEY,
  *                      TEST_SUPABASE_URL, TEST_SERVICE_ROLE_KEY
@@ -18,13 +18,23 @@ const test = createClient(need('TEST_SUPABASE_URL'), need('TEST_SERVICE_ROLE_KEY
 if (need('PROD_SUPABASE_URL') === need('TEST_SUPABASE_URL')) throw new Error('Echte en testdatabase zijn dezelfde')
 
 const BUCKET = 'question-images'
-const paths = []
-for (let from = 0; ; from += 1000) {
-  const { data, error } = await prod.from('question_images').select('storage_path').range(from, from + 999)
-  if (error) throw new Error(`Lijst ophalen mislukt: ${error.message}`)
-  paths.push(...data.map((r) => r.storage_path))
-  if (data.length < 1000) break
+// Alle bestanden in de bucket: één map per vraag. Via de opslag zelf, zodat
+// er geen rechten op de tabellen van de app nodig zijn.
+async function list(prefix) {
+  const out = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await prod.storage.from(BUCKET).list(prefix, { limit: 1000, offset })
+    if (error) throw new Error(`Lijst ophalen mislukt: ${error.message}`)
+    for (const item of data) {
+      const path = prefix ? `${prefix}/${item.name}` : item.name
+      if (item.id === null) out.push(...(await list(path))) // map
+      else out.push(path)
+    }
+    if (data.length < 1000) break
+  }
+  return out
 }
+const paths = await list('')
 
 let copied = 0
 const failed = []

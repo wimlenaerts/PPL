@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Netlify zet CONTEXT tijdens de build (production, deploy-preview, branch-deploy).
+  define: { __NETLIFY_CONTEXT__: JSON.stringify(process.env.CONTEXT ?? '') },
   build: {
     sourcemap: false,
     rolldownOptions: {

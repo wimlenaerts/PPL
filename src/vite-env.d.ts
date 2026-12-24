@@ -6,3 +6,4 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }
+declare const __NETLIFY_CONTEXT__: string

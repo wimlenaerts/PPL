@@ -166,7 +166,7 @@ export default function AdminImport() {
       setBusy('Opslaan…')
       const rows: CommitRow[] = selected.map((r) => ({
         row: r.row, id: r.action === 'nieuw' ? null : r.id, text: r.text, options: r.options, correct_index: r.correct_index,
-        answer_confirmed: r.answer_confirmed, explanation: r.explanation, images: r.images, status: r.status,
+        answer_confirmed: r.answer_confirmed, explanation: r.explanation, images: r.images, status: r.status, meta: r.meta,
       }))
       setResult(await callFunction<CommitResult>('import-commit', { batch_id: preview.batch_id, rows }))
       setPreview(null)

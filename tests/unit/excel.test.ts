@@ -1,7 +1,7 @@
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { readXlsx, writeXlsx } from '../../shared/import/xlsx'
-import { cleanImageName, parseQuestionSheet, questionSheets, type ExportQuestion } from '../../shared/import/excelQuestions'
+import { COLUMNS, cleanImageName, parseQuestionSheet, questionSheets, type ExportQuestion } from '../../shared/import/excelQuestions'
 import { readImageZip } from '../../shared/import/imageZip'
 
 const ID = '0b5d2c1e-8f3a-4c2b-9d1e-123456789abc'
@@ -22,7 +22,7 @@ describe('xlsx lezen en schrijven', () => {
     }
     const bytes = await writeXlsx(questionSheets([q]))
     const table = await readXlsx(bytes)
-    expect(table[0]).toEqual(H)
+    expect(table[0]).toEqual([...COLUMNS])
     const { rows, problems } = parseQuestionSheet(table)
     expect(problems).toEqual([])
     expect(rows).toHaveLength(1)
@@ -36,7 +36,7 @@ describe('xlsx lezen en schrijven', () => {
     const sheets = questionSheets([])
     expect(sheets.map((s) => s.name)).toEqual(['Vragen', 'Uitleg'])
     const table = await readXlsx(await writeXlsx(sheets))
-    expect(table).toEqual([H])
+    expect(table).toEqual([[...COLUMNS]])
     expect(parseQuestionSheet(table).problems).toContain('Er staan geen vragen in het werkblad.')
   })
 
