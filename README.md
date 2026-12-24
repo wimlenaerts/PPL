@@ -137,11 +137,42 @@ De geautomatiseerde tests (`tests/db/security.test.ts`) bewijzen onder meer het 
 
 Supabase pauzeert een gratis project na 7 dagen met weinig activiteit op de database. De functie `netlify/functions/keep-alive.ts` is een **Netlify Scheduled Function**: Netlify voert ze om de 6 uur uit en ze leest één rij uit de database. Ze gebruikt `SUPABASE_URL` en `SUPABASE_SERVICE_ROLE_KEY`, die al ingesteld zijn. Je ziet ze in Netlify onder *Logs › Functions › keep-alive* (met "Next run" en de logregels).
 
-Wordt het project toch gepauzeerd, dan blijven alle gegevens bewaard. Zet het weer aan via het Supabase-dashboard › project › **Resume project**. Het gratis abonnement maakt geen automatische back-ups: exporteer af en toe via *Beheer › Vragen › Volledige bank exporteren (JSON)*.
+Wordt het project toch gepauzeerd, dan blijven alle gegevens bewaard. Zet het weer aan via het Supabase-dashboard › project › **Resume project**. Het gratis abonnement maakt geen automatische back-ups: maak er zelf een met de workflow hieronder (hoofdstuk 6).
 
 ---
 
-## 6. Lokaal ontwikkelen
+## 6. Testomgeving en back-ups
+
+Er zijn drie knoppen in **GitHub › Actions** (kies links de workflow en klik **Run workflow**):
+
+| Workflow | Wat doet ze | Raakt de echte database? |
+|---|---|---|
+| **Database: back-up** | Maakt een back-up van alle gegevens van de app (vragen, antwoorden, resultaten, voortgang) en van de gebruikersaccounts. Versleuteld bewaard bij de run, 90 dagen. De samenvatting van de run toont het aantal rijen per tabel. | Enkel lezen |
+| **Database: kopie naar test** | Voert de migraties uit in de testdatabase, wist die en zet er een kopie van de echte gegevens en afbeeldingen in. Typ `TEST` ter bevestiging. Kies bij *Use workflow from* de branch die je wilt testen. | Enkel lezen |
+| **Database: back-up terugzetten** | Zet een back-up terug in de test- of de echte database. Voor de echte database typ je `ZET TERUG IN PRODUCTIE`; eerst wordt de huidige toestand nog bewaard. | Ja, als je *productie* kiest |
+
+**Maak een back-up vóór elke databasewijziging** (een nieuwe migratie in de SQL Editor).
+
+**Terugzetten:** open de run van de back-up en noteer het nummer achteraan in de adresbalk (`…/actions/runs/1234567890`). Start *Database: back-up terugzetten* met dat nummer. Alles wat na de back-up bijgekomen is, verdwijnt dan uit die database. Zonder GitHub kan het ook met de scripts in `scripts/db/` (`restore.sh`), na het ontsleutelen met `gpg -d`.
+
+**Eenmalig instellen**
+
+1. *Testproject:* maak in Supabase een tweede project (bv. `vliegen-test`, regio Central EU). Stel Authentication in zoals in hoofdstuk 2, stap 3, met als Site URL `https://vliegen.netlify.app` en als Redirect URL `https://**--vliegen.netlify.app/**`. Voer **geen** migraties uit in de SQL Editor: de workflow doet dat.
+2. *Verbindingsadressen:* in elk project › **Connect** › *Session pooler*. Het adres ziet eruit als `postgresql://postgres.<ref>:[YOUR-PASSWORD]@aws-…pooler.supabase.com:5432/postgres`. Vul het databasewachtwoord in. Gebruik een wachtwoord met enkel letters en cijfers, of stel er zo een in via *Database › Settings › Reset database password* (de app zelf gebruikt dit wachtwoord niet).
+3. *Geheimen in GitHub* (*Settings › Secrets and variables › Actions › New repository secret*):
+
+   | Naam | Waarde |
+   |---|---|
+   | `PROD_DB_URL` | verbindingsadres van het echte project |
+   | `TEST_DB_URL` | verbindingsadres van het testproject |
+   | `BACKUP_PASSPHRASE` | zelfgekozen wachtwoord van minstens 16 tekens om de back-ups te versleutelen. **Bewaar het ook elders**: zonder dit wachtwoord is een back-up onbruikbaar. |
+   | `PROD_SUPABASE_URL`, `PROD_SERVICE_ROLE_KEY` | Project URL en service_role-sleutel van het echte project (voor de afbeeldingen) |
+   | `TEST_SUPABASE_URL`, `TEST_SERVICE_ROLE_KEY` | idem van het testproject |
+4. *Netlify:* geef in *Project configuration › Environment variables* de variabelen `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` en `SUPABASE_SERVICE_ROLE_KEY` een **andere waarde voor Deploy Previews**: die van het testproject. Zo praat een testlink (deploy preview) met de testdatabase en de echte site met de echte.
+
+---
+
+## 7. Lokaal ontwikkelen
 
 ```bash
 npm install
@@ -189,7 +220,7 @@ De tests maken telkens een nieuwe databank `ppl_test` aan en voeren alle migrati
 
 ---
 
-## 7. Beveiligingsreview: wat is gedekt en wat niet
+## 8. Beveiligingsreview: wat is gedekt en wat niet
 
 **Gedekt en getest:** RLS op alle tabellen; anon heeft niets; geen toegang tot andermans gegevens; geen schrijfrechten op inhoud voor gewone gebruikers; geen antwoorden tijdens een examen (ook niet via de vragenbank, oefentests of flashcards); nakijken en de klok op de server; privé opslag met ondertekende links; gedeactiveerde gebruikers zien niets; de functies weigeren een ontbrekend of ongeldig JWT en niet-admins; de service-sleutel komt niet in de bundel (`scripts/check-bundle.mjs` controleert dat automatisch na elke build en laat de build anders falen).
 
