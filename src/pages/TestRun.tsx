@@ -6,6 +6,7 @@ import type { AttemptDetail, AttemptQuestion } from '../lib/types'
 import { ErrorBox, PlainText, Spinner } from '../components/ui'
 import QuestionImages from '../components/QuestionImages'
 import QuestionTools from '../components/QuestionTools'
+import { ExplanationPanel } from '../components/Explanation'
 import TestResult from './TestResult'
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E']
@@ -120,6 +121,12 @@ export default function TestRun() {
             : x,
         ),
       })
+      if (!exam) {
+        // extra uitleg, bron en vraagcode ophalen (de volgorde en je plaats blijven gelijk)
+        const fresh = await rpc<AttemptDetail>('get_attempt', { p_attempt: id })
+        const fq = fresh.questions.find((x) => x.question_id === q.question_id)
+        if (fq) setData((cur) => cur && { ...cur, questions: cur.questions.map((x) => (x.question_id === fq.question_id ? { ...x, ...fq } : x)) })
+      }
     } catch (e) {
       setError(e)
     } finally {
@@ -234,13 +241,12 @@ export default function TestRun() {
           </div>
           {exam && q.answered && <button className="text-sm muted hover:underline" onClick={clearAnswer}>Antwoord wissen</button>}
           {showFeedback && (
-            <div className={`rounded-lg border p-3 text-sm ${q.is_correct ? 'border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950' : 'border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950'}`} role="status">
-              <p className="font-semibold">{q.is_correct ? 'Juist!' : 'Fout.'}</p>
-              {!q.is_correct && (
-                <p>Juist antwoord: <PlainText text={q.options.find((o) => o.id === q.correct_option_id)?.text} /></p>
-              )}
-              {q.explanation && <p className="mt-2"><PlainText text={q.explanation} /></p>}
-            </div>
+            <ExplanationPanel d={{
+              question_id: q.question_id, text: q.text, topic: q.topic, subject: data.subject_name ?? null, options: q.options, images: q.images,
+              correct_option_id: q.correct_option_id, selected_option_id: q.selected_option_id, is_correct: q.is_correct,
+              explanation: q.explanation, extra_explanation: q.extra_explanation ?? null, source: q.source ?? null,
+              source_detail: q.source_detail ?? null, question_code: q.question_code ?? null,
+            }} />
           )}
           <div className="flex justify-between">
             <button className="btn" disabled={index === 0} onClick={() => setIndex(index - 1)}>← Vorige</button>
@@ -250,7 +256,7 @@ export default function TestRun() {
               <button className="btn btn-primary" disabled={busy} onClick={() => submit(false)}>{exam ? 'Indienen' : 'Afronden'}</button>
             )}
           </div>
-          {!exam && <div className="border-t border-slate-100 pt-3 dark:border-slate-800"><QuestionTools questionId={q.question_id} /></div>}
+          {!exam && <div className="border-t border-slate-100 pt-3 dark:border-slate-800"><QuestionTools questionId={q.question_id} noNote={showFeedback} /></div>}
         </section>
 
         <aside className="card h-fit">

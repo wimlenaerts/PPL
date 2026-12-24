@@ -6,6 +6,7 @@ import type { AttemptDetail } from '../lib/types'
 import { ErrorBox, PlainText, Seg } from '../components/ui'
 import QuestionImages from '../components/QuestionImages'
 import QuestionTools from '../components/QuestionTools'
+import { ExplanationPanel } from '../components/Explanation'
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E']
 
@@ -91,8 +92,13 @@ export default function TestResult({ attempt }: { attempt: AttemptDetail }) {
                   )
                 })}
               </ul>
-              {q.explanation && <p className="rounded-md bg-slate-50 p-2 text-sm dark:bg-slate-800/60"><span className="font-medium">Uitleg: </span><PlainText text={q.explanation} /></p>}
-              <QuestionTools questionId={q.question_id} />
+              <ExplanationPanel showResult={false} d={{
+                question_id: q.question_id, text: q.text, topic: q.topic, subject: attempt.subject_name ?? null, options: q.options, images: q.images,
+                correct_option_id: q.correct_option_id, selected_option_id: q.selected_option_id, is_correct: q.is_correct,
+                explanation: q.explanation, extra_explanation: q.extra_explanation ?? null, source: q.source ?? null,
+                source_detail: q.source_detail ?? null, question_code: q.question_code ?? null,
+              }} />
+              <QuestionTools questionId={q.question_id} noNote />
             </article>
           )
         })}

@@ -19,7 +19,7 @@
 create table if not exists public.learn_settings (
   user_id    uuid primary key default auth.uid() references public.profiles (id) on delete cascade,
   daily_goal integer not null default 50 check (daily_goal between 10 and 1000),
-  ai_app     text not null default 'claude' check (ai_app in ('claude', 'chatgpt', 'andere')),
+  ai_app     text not null default 'claude' check (ai_app in ('claude', 'claude_app', 'chatgpt', 'andere')),
   ai_url     text check (ai_url is null or (ai_url ~ '^https://[^\s<>"]+$' and char_length(ai_url) <= 300)),
   updated_at timestamptz not null default now()
 );

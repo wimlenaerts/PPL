@@ -242,6 +242,12 @@ function FilePlan({ e, update, onApply, busy }: { e: FileEntry; update: (p: Part
               </label>
             ))}
           </div>
+          {p.rows.some((r) => r.diffs.some((d) => d.label.includes('vergrendeld'))) && e.decisions.takeExcel.includes('extra_explanation') && (
+            <label className="mt-2 flex items-center gap-1 text-xs">
+              <input type="checkbox" checked={!!e.decisions.unlockExtra} onChange={(ev) => update({ decisions: { ...e.decisions, unlockExtra: ev.target.checked } })} />
+              Ook extra uitleg vervangen die je zelf overnam uit een notitie (vergrendeld)
+            </label>
+          )}
         </div>
       )}
       {rows.length === 0 ? <Empty>Geen rijen.</Empty> : (

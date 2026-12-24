@@ -423,6 +423,8 @@ export interface Decisions {
   doubt: Record<string, string>
   /** rijen waarvan een afbeelding met andere inhoud vervangen wordt */
   replaceImages: number[]
+  /** ook vergrendelde extra uitleg (overgenomen uit een notitie) vervangen */
+  unlockExtra?: boolean
 }
 
 export const NO_DECISIONS: Decisions = { skipText: [], takeExcel: [], doubt: {}, replaceImages: [] }
@@ -456,6 +458,7 @@ export interface UpdateOp {
   status?: 'actief' | 'inactief'
   meta?: Partial<QuestionMeta>
   images?: OpImage[]
+  unlock_extra?: boolean
 }
 
 export type ImportOp = InsertOp | UpdateOp
@@ -507,7 +510,10 @@ export function buildOps(plan: Plan, rows: ExcelRow[], db: DbQuestion[], d: Deci
     }
     const meta: Partial<QuestionMeta> = {}
     const apply = (c: FieldChange) => {
-      if (c.field === 'extra_explanation' && q.extra_locked) return
+      if (c.field === 'extra_explanation' && q.extra_locked) {
+        if (!d.unlockExtra || !d.takeExcel.includes('extra_explanation')) return
+        op.unlock_extra = true
+      }
       switch (c.field) {
         case 'explanation': op.explanation = r.explanation; break
         case 'answer_confirmed': op.answer_confirmed = r.answer_confirmed; break

@@ -326,6 +326,9 @@ begin
            and not coalesce((v_op ->> 'unlock_extra')::boolean, false) then
           raise exception 'Rij %: de extra uitleg is vergrendeld (overgenomen uit een notitie)', v_row using errcode = '22023';
         end if;
+        if coalesce((v_op ->> 'unlock_extra')::boolean, false) then
+          update public.question_keys set extra_locked = false where question_id = v_qid;
+        end if;
         begin
           perform public._set_question_meta(v_qid, v_op -> 'meta', false);
         exception when others then
