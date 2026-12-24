@@ -89,6 +89,10 @@ export interface ExcelRow {
   meta: QuestionMeta
   /** match_sleutel uit Excel (16 tekens), of null */
   match_key: string | null
+  /** false = kolom status leeg (dan telt de status niet als verschil) */
+  status_set?: boolean
+  /** false = kolom bevestigd leeg en geen * bij juist */
+  confirmed_set?: boolean
   /** blokkerende fouten: de rij wordt niet geïmporteerd */
   errors: string[]
   /** waarschuwingen: de rij wordt wel geïmporteerd */
@@ -241,7 +245,7 @@ export function parseQuestionSheet(table: string[][]): ParsedSheet {
       matchKey = null
     }
 
-    rows.push({ row: r + 1, id, text, options, correct_index: correct, answer_confirmed: confirmed, explanation, images, status, meta, match_key: matchKey, errors, warnings })
+    rows.push({ row: r + 1, id, text, options, correct_index: correct, answer_confirmed: confirmed, explanation, images, status, meta, match_key: matchKey, status_set: !!st, confirmed_set: !!bev.trim() || /\*/.test(j), errors, warnings })
   }
   if (!rows.length) problems.push('Er staan geen vragen in het werkblad.')
   return { rows, problems }
