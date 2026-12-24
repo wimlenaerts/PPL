@@ -242,6 +242,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-4">
       <PageHeader title="Dashboard">
+        <Link to="/leerpad" className="btn">Leerpad</Link>
         <Link to="/test" className="btn btn-primary">Nieuwe test</Link>
       </PageHeader>
 

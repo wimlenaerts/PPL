@@ -66,6 +66,11 @@ export interface AttemptQuestion {
   is_correct: boolean | null
   correct_option_id: string | null
   explanation: string | null
+  extra_explanation?: string | null
+  question_code?: string | null
+  source?: string | null
+  source_detail?: string | null
+  fixed_order?: boolean
 }
 
 export interface AttemptSettings {

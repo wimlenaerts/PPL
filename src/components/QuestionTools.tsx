@@ -8,7 +8,7 @@ import { errorMessage } from '../lib/api'
  * notitie en een fout melden aan de beheerder. Alles wordt per gebruiker
  * bewaard (RLS: enkel eigen rijen).
  */
-export default function QuestionTools({ questionId, compact = false }: { questionId: string; compact?: boolean }) {
+export default function QuestionTools({ questionId, compact = false, noNote = false }: { questionId: string; compact?: boolean; noNote?: boolean }) {
   const qc = useQueryClient()
   const [flagged, setFlagged] = useState(false)
   const [note, setNote] = useState('')
@@ -70,9 +70,11 @@ export default function QuestionTools({ questionId, compact = false }: { questio
         <button type="button" className={`btn btn-sm ${flagged ? 'border-amber-500 bg-amber-100 dark:bg-amber-900/40' : ''}`} onClick={toggleFlag} aria-pressed={flagged}>
           {flagged ? '★ Opnieuw bekijken' : '☆ Opnieuw bekijken'}
         </button>
-        <button type="button" className="btn btn-sm" onClick={() => setPanel(panel === 'note' ? null : 'note')} aria-expanded={panel === 'note'}>
-          {savedNote ? '✎ Notitie' : '✎ Notitie toevoegen'}
-        </button>
+        {!noNote && (
+          <button type="button" className="btn btn-sm" onClick={() => setPanel(panel === 'note' ? null : 'note')} aria-expanded={panel === 'note'}>
+            {savedNote ? '✎ Notitie' : '✎ Notitie toevoegen'}
+          </button>
+        )}
         {!compact && (
           <button type="button" className="btn btn-sm" onClick={() => setPanel(panel === 'report' ? null : 'report')} aria-expanded={panel === 'report'}>
             ⚑ Fout melden
@@ -91,7 +93,7 @@ export default function QuestionTools({ questionId, compact = false }: { questio
           <button type="button" className="btn btn-sm btn-primary" onClick={sendReport}>Melding versturen</button>
         </div>
       )}
-      {savedNote && panel !== 'note' && <p className="plain rounded-md bg-amber-50 p-2 text-sm dark:bg-amber-950/40">{savedNote}</p>}
+      {!noNote && savedNote && panel !== 'note' && <p className="plain rounded-md bg-amber-50 p-2 text-sm dark:bg-amber-950/40">{savedNote}</p>}
       {msg && <p className="text-xs muted" role="status">{msg}</p>}
     </div>
   )

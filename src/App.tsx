@@ -15,6 +15,9 @@ const FlashcardRun = lazy(() => import('./pages/FlashcardRun'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Questions = lazy(() => import('./pages/Questions'))
 const Settings = lazy(() => import('./pages/Settings'))
+const Learn = lazy(() => import('./pages/Learn'))
+const LearnRoute = lazy(() => import('./pages/Learn').then((m) => ({ default: m.LearnRoute })))
+const LessonRun = lazy(() => import('./pages/LessonRun'))
 const Admin = lazy(() => import('./pages/admin/Admin'))
 
 export default function App() {
@@ -51,6 +54,9 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />
+          <Route path="leerpad" element={<Learn />} />
+          <Route path="leerpad/les/:lessonId" element={<LessonRun />} />
+          <Route path="leerpad/:subjectId" element={<LearnRoute />} />
           <Route path="test" element={<TestSetup />} />
           <Route path="test/:id" element={<TestRun />} />
           <Route path="flashcards" element={<Flashcards />} />
