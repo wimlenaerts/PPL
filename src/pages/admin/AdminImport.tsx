@@ -1,24 +1,42 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '../../lib/supabase'
-import { callFunction, downloadFromFunction, formatDate, rpc } from '../../lib/api'
-import type { CommitResult, CommitRow, ImportPreview, PreviewRow, RowAction } from '../../../shared/import/preview'
-import { Empty, ErrorBox, Notice, PlainText, Seg, Spinner } from '../../components/ui'
+import { downloadFromFunction, errorMessage, formatDate, rpc } from '../../lib/api'
+import { Empty, ErrorBox, Notice, PlainText, Spinner } from '../../components/ui'
 import { useSubjects } from '../../lib/queries'
+import { applyFile, planFile, readExcelFile, readZipFile, type ApplyResult, type ExcelRead, type SubjectPlan, type ZipRead } from '../../lib/importFiles'
+import { guessSubject, pairZip } from '../../../shared/import/subjectFiles'
+import { FIELD_LABELS, NO_DECISIONS, type Decisions, type FieldKey, type PlanKind, type PlanRow } from '../../../shared/import/plan'
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E']
-const ACTION: Record<RowAction, [string, string]> = {
+const KIND: Record<PlanKind, [string, string]> = {
   nieuw: ['nieuw', 'chip-ok'],
-  bijwerken: ['bijwerken', 'chip-info'],
-  aanvullen: ['bestaat al – aanvullen', 'chip-info'],
+  aangevuld: ['aangevuld', 'chip-info'],
+  tekst: ['tekst verbeterd', 'chip-info'],
   ongewijzigd: ['ongewijzigd', 'chip-neutral'],
-  bestaat_al: ['bestaat al – overgeslagen', 'chip-neutral'],
-  dubbel_in_bestand: ['dubbel in bestand – overgeslagen', 'chip-neutral'],
+  twijfel: ['twijfel', 'chip-warn'],
+  conflict: ['conflict', 'chip-bad'],
+  dubbel: ['dubbel in bestand', 'chip-neutral'],
   fout: ['fout', 'chip-bad'],
 }
-/** rijen die iets wegschrijven */
-const importable = (a: RowAction) => a === 'nieuw' || a === 'bijwerken' || a === 'aanvullen'
-const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const COUNT_LABELS: Record<string, string> = {
+  gebruikers: 'gebruikers', sessies: 'oefensessies en examens', vragen_in_sessies: 'vragen in sessies', antwoorden: 'gegeven antwoorden',
+  antwoorden_met_keuze: 'antwoorden met keuze', statistieken: 'statistieken', vlaggen: 'vlaggen', notities: 'notities', meldingen: 'meldingen',
+  leerpad_items: 'leerpad: niveaus per vraag', leerpad_antwoorden: 'leerpad: antwoorden', leerpad_dagen: 'leerpad: dagen',
+}
+
+interface FileEntry {
+  key: string
+  file: File
+  subjectId: string
+  zipName: string
+  excel?: ExcelRead
+  zip?: ZipRead | null
+  plan?: SubjectPlan
+  decisions: Decisions
+  result?: ApplyResult | null
+  error?: string
+  filter?: PlanKind | 'figuren' | null
+}
 
 interface Batch {
   id: string; file_name: string; created_at: string; committed_at: string | null
@@ -77,219 +95,367 @@ function Batches() {
   )
 }
 
-function RowDetail({ r }: { r: PreviewRow }) {
+
+// ---------------------------------------------------------------------
+function CountsTable({ before, after }: { before: Record<string, number>; after: Record<string, number> }) {
+  const same = JSON.stringify(before) === JSON.stringify(after)
   return (
-    <div className="space-y-2 text-sm">
-      <p><PlainText text={r.text} /></p>
-      <ul className="space-y-0.5">
-        {r.options.map((o, i) => (
-          <li key={i} className={`flex gap-2 rounded px-2 py-0.5 ${i === r.correct_index ? 'bg-emerald-50 font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : ''}`}>
-            <span className="font-mono">{LETTERS[i]}</span><PlainText text={o} />{i === r.correct_index && <span className="ml-auto text-xs">✓ juist</span>}
-          </li>
-        ))}
-      </ul>
-      {r.explanation && <p className="muted"><span className="font-medium">Uitleg: </span><PlainText text={r.explanation} /></p>}
-      {r.images.length > 0 && <p className="text-xs muted">Afbeeldingen: {r.images.join(', ')}</p>}
-      {!r.answer_confirmed && <span className="chip chip-warn">niet bevestigd</span>}
-      {r.status === 'inactief' && <span className="chip chip-neutral ml-1">inactief</span>}
+    <div className="space-y-1">
+      <p className={`text-sm font-medium ${same ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
+        {same ? '✓ Antwoorden, resultaten en gebruikers: vóór en na gelijk' : '✗ Tellingen verschillen'}
+      </p>
+      <table className="table text-xs">
+        <thead><tr><th /><th className="text-right">vóór</th><th className="text-right">na</th></tr></thead>
+        <tbody>
+          {Object.keys(before).map((k) => (
+            <tr key={k}><td>{COUNT_LABELS[k] ?? k}</td><td className="text-right tabular-nums">{before[k]}</td>
+              <td className={`text-right tabular-nums ${before[k] !== after[k] ? 'font-bold text-red-700' : ''}`}>{after[k]}</td></tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
 
+function Options({ options, correct }: { options: string[]; correct?: number | null }) {
+  return (
+    <ul className="space-y-0.5">
+      {options.map((o, i) => (
+        <li key={i} className={`flex gap-2 rounded px-1 ${i === correct ? 'bg-emerald-50 font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : ''}`}>
+          <span className="font-mono">{LETTERS[i]}</span><PlainText text={o} />{i === correct && <span className="ml-auto text-xs">✓ juist</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function RowView({ r, e, set }: { r: PlanRow; e: FileEntry; set: (d: Decisions) => void }) {
+  const [open, setOpen] = useState(false)
+  const d = e.decisions
+  const excel = e.excel!.rows.find((x) => x.row === r.row)!
+  const toggle = (list: number[], v: number, on: boolean) => (on ? [...list.filter((x) => x !== v), v] : list.filter((x) => x !== v))
+  return (
+    <li className="py-2">
+      <button className="w-full text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-mono muted">rij {r.row}</span>
+          <span className={`chip ${KIND[r.kind][1]}`}>{KIND[r.kind][0]}</span>
+          {excel.meta.question_code && <span className="font-mono muted">{excel.meta.question_code}</span>}
+          {r.via && r.via !== 'twijfel' && <span className="muted">herkend via {r.via === 'inhoud' ? 'vraag en antwoorden' : r.via === 'tekst' ? 'vraagtekst' : r.via === 'sleutel' ? 'match_sleutel' : r.via === 'code' ? 'vraag_code' : 'id'}</span>}
+          {r.fills.length > 0 && <span className="muted">vult aan: {r.fills.map((f) => f.label).join(', ')}</span>}
+          {r.correctFill !== null && <span className="muted">juist antwoord: {LETTERS[r.correctFill]}</span>}
+          {r.diffs.length > 0 && <span className="text-amber-700 dark:text-amber-400">verschilt: {r.diffs.map((f) => f.label).join(', ')}</span>}
+        </div>
+        <PlainText text={r.text} className={open ? 'text-sm' : 'line-clamp-2 text-sm'} />
+      </button>
+      {r.errors.map((m, i) => <p key={i} className="text-xs text-red-700 dark:text-red-400">✗ {m}</p>)}
+      {r.conflicts.map((m, i) => <p key={i} className="text-xs text-red-700 dark:text-red-400">⚠ {m}</p>)}
+      {r.warnings.map((m, i) => <p key={i} className="text-xs text-amber-700 dark:text-amber-400">! {m}</p>)}
+
+      {r.kind === 'tekst' && r.textChange && (
+        <div className="mt-2 grid gap-2 rounded border border-slate-200 p-2 text-sm sm:grid-cols-2 dark:border-slate-700">
+          <div><p className="text-xs font-semibold muted">Nu in de vragenbank</p><PlainText text={r.textChange.oldText} /><Options options={r.textChange.oldOptions} /></div>
+          <div><p className="text-xs font-semibold muted">Uit Excel</p><PlainText text={r.text} /><Options options={r.options} correct={excel.correct_index} /></div>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" checked={!d.skipText.includes(r.row)} onChange={(ev) => set({ ...d, skipText: toggle(d.skipText, r.row, !ev.target.checked) })} />
+            Tekstverbetering doorvoeren (de antwoorden behouden hun interne code, bewaarde antwoorden blijven kloppen)
+          </label>
+        </div>
+      )}
+
+      {r.kind === 'twijfel' && (
+        <fieldset className="mt-2 space-y-1 rounded border border-amber-300 p-2 text-sm dark:border-amber-700">
+          <legend className="px-1 text-xs font-semibold">Is dit dezelfde vraag?</legend>
+          <div className="text-xs"><span className="font-semibold">Excel: </span><PlainText text={r.text} /><Options options={r.options} correct={excel.correct_index} /></div>
+          {r.candidates.map((c) => (
+            <label key={c.id} className="flex items-start gap-2">
+              <input type="radio" name={`tw-${e.key}-${r.row}`} checked={d.doubt[String(r.row)] === c.id} onChange={() => set({ ...d, doubt: { ...d.doubt, [r.row]: c.id } })} />
+              <span>Ja, dezelfde als {c.code ? <span className="font-mono">{c.code}</span> : 'de bestaande vraag'} ({Math.round(c.score * 100)}% gelijk): <PlainText text={c.text} /></span>
+            </label>
+          ))}
+          <label className="flex items-center gap-2"><input type="radio" name={`tw-${e.key}-${r.row}`} checked={d.doubt[String(r.row)] === 'nieuw'} onChange={() => set({ ...d, doubt: { ...d.doubt, [r.row]: 'nieuw' } })} /> Nee, als nieuwe vraag toevoegen</label>
+          <label className="flex items-center gap-2"><input type="radio" name={`tw-${e.key}-${r.row}`} checked={!d.doubt[String(r.row)] || d.doubt[String(r.row)] === 'overslaan'} onChange={() => set({ ...d, doubt: { ...d.doubt, [r.row]: 'overslaan' } })} /> Overslaan</label>
+        </fieldset>
+      )}
+
+      {open && r.kind !== 'tekst' && r.kind !== 'twijfel' && (
+        <div className="mt-2 text-sm"><Options options={r.options} correct={excel.correct_index} /></div>
+      )}
+      {open && (r.fills.length > 0 || r.diffs.length > 0) && (
+        <table className="table mt-2 text-xs">
+          <thead><tr><th>Veld</th><th>Nu</th><th>Excel</th><th /></tr></thead>
+          <tbody>
+            {[...r.fills.map((f) => ({ ...f, fill: true })), ...r.diffs.map((f) => ({ ...f, fill: false }))].map((f) => (
+              <tr key={f.field}><td>{f.label}</td><td className="max-w-xs whitespace-pre-wrap"><PlainText text={f.old ?? '—'} /></td>
+                <td className="max-w-xs whitespace-pre-wrap"><PlainText text={f.new ?? '—'} /></td>
+                <td>{f.fill ? 'wordt aangevuld' : d.takeExcel.includes(f.field) ? 'Excel wordt genomen' : 'huidige blijft'}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {r.images.some((i) => i.state === 'anders') && (
+        <label className="mt-1 flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={d.replaceImages.includes(r.row)} onChange={(ev) => set({ ...d, replaceImages: toggle(d.replaceImages, r.row, ev.target.checked) })} />
+          Afbeelding met andere inhoud vervangen door die uit het zip-bestand (de oude blijft bewaard voor terugdraaien)
+        </label>
+      )}
+    </li>
+  )
+}
+
+function FilePlan({ e, update, onApply, busy }: { e: FileEntry; update: (p: Partial<FileEntry>) => void; onApply: () => void; busy: boolean }) {
+  const p = e.plan!.plan
+  const diffFields = useMemo(() => [...new Set(p.rows.flatMap((r) => r.diffs.map((d) => d.field)))] as FieldKey[], [p])
+  const rows = p.rows.filter((r) => !e.filter || (e.filter === 'figuren' ? r.images.some((i) => i.state === 'ontbreekt') : r.kind === e.filter))
+  const chips: [PlanKind | 'figuren', string, number][] = [
+    ['nieuw', 'nieuw', p.counts.nieuw], ['aangevuld', 'aangevuld', p.counts.aangevuld], ['tekst', 'tekst verbeterd', p.counts.tekst],
+    ['ongewijzigd', 'ongewijzigd', p.counts.ongewijzigd], ['twijfel', 'twijfel', p.counts.twijfel], ['conflict', 'conflict', p.counts.conflict],
+    ['dubbel', 'dubbel in bestand', p.counts.dubbel], ['fout', 'fout', p.counts.fout], ['figuren', 'figuren ontbreken', p.counts.figuren_ontbreken],
+  ]
+  const todo = p.counts.nieuw + p.counts.aangevuld + p.counts.tekst
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-1">
+        {chips.map(([k, label, n]) => (
+          <button key={k} className={`chip ${k === 'figuren' ? (n ? 'chip-warn' : 'chip-neutral') : KIND[k as PlanKind][1]} ${e.filter === k ? 'ring-2 ring-sky-500' : ''}`}
+            onClick={() => update({ filter: e.filter === k ? null : k })} aria-pressed={e.filter === k} disabled={!n}>
+            {n} {label}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs muted">
+        {p.notInExcel} vragen van dit vak staan in de vragenbank maar niet in dit bestand (er gebeurt niets mee).
+        {e.excel!.incomplete > 0 && ` ${e.excel!.incomplete} vragen in het blad Onvolledig worden niet geïmporteerd.`}
+        {p.unusedZip.length > 0 && ` Niet gebruikte afbeeldingen in de zip: ${p.unusedZip.join(', ')}.`}
+      </p>
+      {e.excel!.problems.length > 0 && <Notice tone="warn"><ul className="list-disc pl-4">{e.excel!.problems.map((x, i) => <li key={i}>{x}</li>)}</ul></Notice>}
+      {e.zip?.problems.length ? <Notice tone="warn"><ul className="list-disc pl-4">{e.zip.problems.map((x, i) => <li key={i}>{x}</li>)}</ul></Notice> : null}
+      {diffFields.length > 0 && (
+        <div className="rounded border border-slate-200 p-2 text-sm dark:border-slate-700">
+          <p className="text-xs font-semibold">Verschillen in ingevulde velden: standaard blijft de huidige waarde. Per veld alles uit Excel nemen:</p>
+          <div className="mt-1 flex flex-wrap gap-3">
+            {diffFields.map((f) => (
+              <label key={f} className="flex items-center gap-1 text-xs">
+                <input type="checkbox" checked={e.decisions.takeExcel.includes(f)}
+                  onChange={(ev) => update({ decisions: { ...e.decisions, takeExcel: ev.target.checked ? [...e.decisions.takeExcel, f] : e.decisions.takeExcel.filter((x) => x !== f) } })} />
+                {FIELD_LABELS[f]} ({p.rows.filter((r) => r.diffs.some((d) => d.field === f)).length})
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+      {rows.length === 0 ? <Empty>Geen rijen.</Empty> : (
+        <ul className="max-h-[32rem] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+          {rows.slice(0, 300).map((r) => <RowView key={r.row} r={r} e={e} set={(decisions) => update({ decisions })} />)}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <span className="text-sm muted">{todo} vragen worden toegevoegd of bijgewerkt{p.counts.twijfel ? ', plus de twijfelgevallen die je koppelt' : ''}</span>
+        <button className="btn btn-primary" disabled={busy} onClick={onApply}>Dit vak importeren</button>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------
+interface LogEntry {
+  id: string; subject: string; file_name: string; committed_at: string; undone_at: string | null
+  inserted: number | null; updated: number | null; summary: Record<string, number> | null
+  counts_before: Record<string, number> | null; counts_after: Record<string, number> | null
+  undo: Record<string, number> | null; undoable: boolean
+}
+
+function ImportLog() {
+  const qc = useQueryClient()
+  const [error, setError] = useState<unknown>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const log = useQuery({ queryKey: ['admin-import-log'], queryFn: () => rpc<LogEntry[]>('admin_import_log') })
+  async function undo(b: LogEntry) {
+    if (!confirm(`De import van "${b.file_name}" (${b.subject}, ${formatDate(b.committed_at)}) terugdraaien?\n\nAangevulde vragen krijgen hun vorige inhoud terug. Nieuwe vragen worden verwijderd, of verborgen als er intussen al antwoorden aan hangen. Antwoorden en resultaten van gebruikers blijven altijd bewaard.\nWijzigingen die je ná deze import met de hand deed aan dezelfde vragen, gaan ook terug.`)) return
+    setError(null); setMsg(null)
+    try {
+      const r = await rpc<Record<string, number>>('admin_import_undo', { p_batch: b.id })
+      setMsg(`Teruggedraaid: ${r.restored} vragen hersteld, ${r.deleted} verwijderd, ${r.hidden} verborgen (al beantwoord).`)
+      qc.invalidateQueries()
+    } catch (e) { setError(e) }
+  }
+  const rows = (log.data ?? []).filter((b) => b.counts_before)
+  return (
+    <section className="card space-y-3">
+      <h2 className="font-semibold">Importlogboek</h2>
+      <ErrorBox error={error ?? log.error} />
+      {msg && <Notice tone="ok">{msg}</Notice>}
+      {log.isLoading ? <Spinner /> : !rows.length ? <Empty>Nog geen imports met de nieuwe werkwijze.</Empty> : (
+        <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+          {rows.map((b) => (
+            <li key={b.id} className="flex flex-wrap items-center gap-2 py-2">
+              <span className="whitespace-nowrap">{formatDate(b.committed_at)}</span>
+              <span className="font-medium">{b.subject}</span>
+              <span className="muted max-w-56 truncate" title={b.file_name}>{b.file_name}</span>
+              <span className="muted">{b.inserted ?? 0} nieuw, {b.updated ?? 0} bijgewerkt</span>
+              {b.counts_before && b.counts_after && JSON.stringify(b.counts_before) === JSON.stringify(b.counts_after) && <span className="chip chip-ok">resultaten gelijk</span>}
+              {b.undone_at && <span className="chip chip-neutral">teruggedraaid {formatDate(b.undone_at)}</span>}
+              {b.undoable && <button className="btn btn-sm ml-auto" onClick={() => undo(b)}>Terugdraaien</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------
 export default function AdminImport() {
   const subjects = useSubjects(true)
   const qc = useQueryClient()
-  const [subjectId, setSubjectId] = useState('')
-  const [xlsx, setXlsx] = useState<File | null>(null)
-  const [zip, setZip] = useState<File | null>(null)
+  const [entries, setEntries] = useState<FileEntry[]>([])
+  const [zips, setZips] = useState<File[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const [preview, setPreview] = useState<ImportPreview | null>(null)
-  const [include, setInclude] = useState<Record<number, boolean>>({})
-  const [open, setOpen] = useState<number | null>(null)
-  const [filter, setFilter] = useState<'alle' | 'import' | 'dubbel' | 'fout'>('alle')
-  const [result, setResult] = useState<CommitResult | null>(null)
-  const [inputKey, setInputKey] = useState(0)
-  const subject = subjects.data?.find((s) => s.id === subjectId)
+  const [exportSubject, setExportSubject] = useState('')
+  const [drag, setDrag] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const update = (key: string, p: Partial<FileEntry>) => setEntries((es) => es.map((e) => (e.key === key ? { ...e, ...p } : e)))
+
+  function addFiles(list: FileList | File[]) {
+    setError(null)
+    const files = [...list]
+    const bad = files.filter((f) => !/\.(xlsx|zip)$/i.test(f.name))
+    if (bad.length) setError(`Enkel .xlsx- en .zip-bestanden: ${bad.map((f) => f.name).join(', ')} genegeerd.`)
+    const newZips = [...zips, ...files.filter((f) => /\.zip$/i.test(f.name) && !zips.some((z) => z.name === f.name))]
+    setZips(newZips)
+    const zipNames = newZips.map((z) => z.name)
+    setEntries((es) => {
+      const all = [...es, ...files.filter((f) => /\.xlsx$/i.test(f.name) && !es.some((e) => e.file.name === f.name)).map((f) => ({
+        key: crypto.randomUUID(), file: f, subjectId: guessSubject(f.name, subjects.data ?? [])?.id ?? '', zipName: '', decisions: NO_DECISIONS,
+      }))]
+      return all.map((e) => ({ ...e, zipName: e.zipName || pairZip(e.file.name, zipNames) || '' }))
+    })
+  }
+
+  async function check() {
+    setError(null)
+    const dup = entries.map((e) => e.subjectId).filter((s, i, a) => s && a.indexOf(s) !== i)
+    if (entries.some((e) => !e.subjectId)) return setError('Kies bij elk Excel-bestand het vak.')
+    if (dup.length) return setError('Twee bestanden hebben hetzelfde vak. Eén bestand per vak.')
+    for (const e of entries) {
+      try {
+        setBusy(`${e.file.name} lezen…`)
+        const excel = await readExcelFile(e.file)
+        const zf = zips.find((z) => z.name === e.zipName)
+        const zip = zf ? await readZipFile(zf) : null
+        setBusy(`${e.file.name} vergelijken met de vragenbank…`)
+        const plan = await planFile(e.subjectId, excel, zip)
+        update(e.key, { excel, zip, plan, error: undefined, result: undefined, decisions: NO_DECISIONS, filter: plan.plan.counts.conflict ? 'conflict' : null })
+      } catch (err) {
+        update(e.key, { error: errorMessage(err), plan: undefined })
+      }
+    }
+    setBusy(null)
+  }
+
+  async function apply(e: FileEntry) {
+    const s = subjects.data?.find((x) => x.id === e.subjectId)
+    const p = e.plan!.plan.counts
+    if (!confirm(`${s?.name}: ${p.nieuw} nieuw, ${p.aangevuld} aanvullen, ${p.tekst} tekstverbeteringen${p.twijfel ? `, ${Object.values(e.decisions.doubt).filter((v) => v !== 'overslaan').length} twijfelgevallen volgens je keuze` : ''}.\n\nAlles van dit vak wordt in één keer bewaard, of niets. Doorgaan?`)) return
+    setError(null)
+    try {
+      setBusy(`${e.file.name} importeren…`)
+      const result = await applyFile(e.plan!, e.excel!, e.zip ?? null, e.file.name, e.decisions)
+      update(e.key, { result: result ?? null, plan: undefined })
+      qc.invalidateQueries()
+    } catch (err) {
+      update(e.key, { error: `Niets bewaard: ${errorMessage(err)}` })
+    } finally { setBusy(null) }
+  }
 
   async function download(template: boolean) {
     setError(null)
     try {
       setBusy(template ? 'Sjabloon maken…' : 'Exporteren…')
-      await downloadFromFunction('export-xlsx', { subject_id: template ? null : subjectId }, 'vragen.xlsx')
-    } catch (e) {
-      setError(e)
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  async function upload(file: File, ext: 'xlsx' | 'zip') {
-    const path = `uploads/${crypto.randomUUID()}.${ext}`
-    const { error: upErr } = await supabase.storage.from('imports').upload(path, file, { contentType: ext === 'xlsx' ? XLSX : 'application/zip' })
-    if (upErr) throw upErr
-    return path
-  }
-
-  async function process() {
-    if (!xlsx || !subjectId) return
-    setError(null); setResult(null); setPreview(null)
-    if (!xlsx.name.toLowerCase().endsWith('.xlsx')) return setError('Kies een Excel-bestand (.xlsx).')
-    if (zip && !zip.name.toLowerCase().endsWith('.zip')) return setError('Afbeeldingen moeten in een .zip-bestand.')
-    if (xlsx.size > 50 * 1024 * 1024 || (zip && zip.size > 50 * 1024 * 1024)) return setError('Een bestand is groter dan 50 MB.')
-    try {
-      setBusy('Bestanden uploaden…')
-      const xlsxPath = await upload(xlsx, 'xlsx')
-      const zipPath = zip ? await upload(zip, 'zip') : null
-      setBusy('Controleren…')
-      const p = await callFunction<ImportPreview>('import-parse', { subject_id: subjectId, xlsx_path: xlsxPath, zip_path: zipPath, file_name: xlsx.name })
-      setPreview(p)
-      setInclude(Object.fromEntries(p.rows.map((r) => [r.row, importable(r.action)])))
-      setFilter(p.counts.fout ? 'fout' : 'alle')
-    } catch (e) {
-      setError(e)
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const selected = useMemo(() => preview?.rows.filter((r) => include[r.row] && importable(r.action)) ?? [], [preview, include])
-  const shown = preview?.rows.filter((r) => filter === 'alle' || (filter === 'fout' ? r.action === 'fout' : filter === 'dubbel' ? r.action === 'bestaat_al' || r.action === 'dubbel_in_bestand' || r.action === 'aanvullen' : importable(r.action))) ?? []
-
-  async function commit() {
-    if (!preview || !selected.length) return
-    const n = selected.filter((r) => r.action === 'nieuw').length
-    const u = selected.length - n
-    if (!confirm(`${n} nieuwe vragen toevoegen en ${u} bestaande bijwerken of aanvullen in ${subject?.code} ${subject?.name}?`)) return
-    setError(null)
-    try {
-      setBusy('Opslaan…')
-      const rows: CommitRow[] = selected.map((r) => ({
-        row: r.row, id: r.action === 'nieuw' ? null : r.id, text: r.text, options: r.options, correct_index: r.correct_index,
-        answer_confirmed: r.answer_confirmed, explanation: r.explanation, images: r.images, status: r.status, meta: r.meta,
-      }))
-      setResult(await callFunction<CommitResult>('import-commit', { batch_id: preview.batch_id, rows }))
-      setPreview(null)
-      setXlsx(null)
-      setZip(null)
-      setInputKey((k) => k + 1)
-      setInputKey((k) => k + 1)
-      qc.invalidateQueries()
-    } catch (e) {
-      setError(e)
-    } finally {
-      setBusy(null)
-    }
+      await downloadFromFunction('export-xlsx', { subject_id: template ? null : exportSubject }, 'vragen.xlsx')
+    } catch (e) { setError(e) } finally { setBusy(null) }
   }
 
   return (
     <div className="space-y-4">
       <section className="card space-y-4">
         <div>
-          <h2 className="font-semibold">Vragen importeren of bijwerken met Excel</h2>
+          <h2 className="font-semibold">Vragen importeren of aanvullen met Excel</h2>
           <p className="text-sm muted">
-            Eén Excel-bestand per vak, één rij per vraag. Download het lege sjabloon, of exporteer de bestaande vragen van een vak om ze aan te passen en terug te uploaden.
-            Het tabblad "Uitleg" in het bestand beschrijft elke kolom.
+            Kies of sleep één of meer Excel-bestanden (één per vak) en de bijbehorende zip-bestanden met afbeeldingen (<span className="font-mono">Vak.xlsx</span> + <span className="font-mono">Vak-afbeeldingen.zip</span>).
+            De app vult aan: een lege cel wist nooit iets, bestaande vragen houden hun interne code, en antwoorden en resultaten van gebruikers blijven onaangeroerd.
           </p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="label" htmlFor="imp-vak">Vak</label>
-            <select id="imp-vak" className="input" value={subjectId} onChange={(e) => { setSubjectId(e.target.value); setPreview(null) }}>
-              <option value="">Kies een vak…</option>
-              {subjects.data?.map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
-            </select>
-          </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <button className="btn" disabled={!!busy} onClick={() => download(true)}>Leeg sjabloon downloaden</button>
-            <button className="btn" disabled={!!busy || !subjectId} onClick={() => download(false)}>Vragen van dit vak exporteren</button>
-          </div>
+        <div
+          className={`flex flex-col items-center gap-2 rounded-lg border-2 border-dashed p-6 text-center ${drag ? 'border-sky-500 bg-sky-50 dark:bg-sky-950' : 'border-slate-300 dark:border-slate-700'}`}
+          onDragOver={(ev) => { ev.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
+          onDrop={(ev) => { ev.preventDefault(); setDrag(false); addFiles(ev.dataTransfer.files) }}>
+          <p className="text-sm">Sleep de bestanden hierheen, of</p>
+          <button className="btn" onClick={() => inputRef.current?.click()}>Bestanden kiezen</button>
+          <input ref={inputRef} type="file" multiple accept=".xlsx,.zip" className="sr-only" onChange={(ev) => { if (ev.target.files) addFiles(ev.target.files); ev.target.value = '' }} />
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="label" htmlFor="imp-xlsx">Excel-bestand (.xlsx)</label>
-            <input key={`x${inputKey}`} id="imp-xlsx" className="input" type="file" accept=".xlsx" onChange={(e) => setXlsx(e.target.files?.[0] ?? null)} />
-          </div>
-          <div>
-            <label className="label" htmlFor="imp-zip">Afbeeldingen (.zip, optioneel)</label>
-            <input key={`z${inputKey}`} id="imp-zip" className="input" type="file" accept=".zip" onChange={(e) => setZip(e.target.files?.[0] ?? null)} />
-          </div>
-        </div>
+
+        {entries.length > 0 && (
+          <ul className="space-y-2">
+            {entries.map((e) => (
+              <li key={e.key} className="grid items-end gap-2 rounded border border-slate-200 p-2 sm:grid-cols-[1fr_1fr_1fr_auto] dark:border-slate-700">
+                <div className="min-w-0"><p className="truncate text-sm font-medium" title={e.file.name}>{e.file.name}</p>
+                  <p className="text-xs muted">{(e.file.size / 1024 / 1024).toFixed(1)} MB</p></div>
+                <label className="text-xs">Vak
+                  <select className="input" value={e.subjectId} onChange={(ev) => update(e.key, { subjectId: ev.target.value, plan: undefined })}>
+                    <option value="">Kies een vak…</option>
+                    {subjects.data?.map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
+                  </select></label>
+                <label className="text-xs">Afbeeldingen
+                  <select className="input" value={e.zipName} onChange={(ev) => update(e.key, { zipName: ev.target.value, plan: undefined })}>
+                    <option value="">Geen zip-bestand</option>
+                    {zips.map((z) => <option key={z.name} value={z.name}>{z.name}</option>)}
+                  </select></label>
+                <button className="btn btn-sm" onClick={() => setEntries((es) => es.filter((x) => x.key !== e.key))} aria-label={`${e.file.name} verwijderen`}>✕</button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex flex-wrap items-center gap-3">
-          <button className="btn btn-primary" disabled={!xlsx || !subjectId || !!busy} onClick={process}>Controleren</button>
+          <button className="btn btn-primary" disabled={!entries.length || !!busy} onClick={check}>Controleren</button>
           {busy && <Spinner label={busy} />}
         </div>
         <ErrorBox error={error} />
-        {result && (
-          <Notice tone={result.failed ? 'warn' : 'ok'}>
-            Klaar: {result.added} toegevoegd, {result.updated} bijgewerkt
-            {result.unchanged ? `, ${result.unchanged} ongewijzigd` : ''}{result.existing ? `, ${result.existing} bestonden al` : ''}
-            {result.failed ? `, ${result.failed} mislukt (${result.results.filter((r) => r.result === 'fout').map((r) => `rij ${r.row}: ${r.message}`).join('; ')})` : ''}.
-            {result.incomplete ? ` ${result.incomplete} vragen zonder juist antwoord blijven verborgen tot je het antwoord invult.` : ''}
-          </Notice>
-        )}
       </section>
 
-      {preview && (
-        <section className="card space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">Voorbeeld: {preview.file_name}</h2>
-            <div className="flex flex-wrap gap-1 text-xs">
-              {(Object.keys(ACTION) as RowAction[]).filter((a) => preview.counts[a]).map((a) => (
-                <span key={a} className={`chip ${ACTION[a][1]}`}>{preview.counts[a]} {ACTION[a][0]}</span>
-              ))}
-            </div>
-          </div>
-          <p className="text-sm" aria-live="polite">
-            <strong>{preview.counts.nieuw}</strong> nieuw · <strong>{preview.counts.bijwerken + preview.counts.aanvullen}</strong> bijgewerkt
-            {preview.counts.aanvullen ? <span className="muted"> (waarvan {preview.counts.aanvullen} aangevuld)</span> : null}
-            {' '}· <strong>{preview.counts.bestaat_al + preview.counts.dubbel_in_bestand}</strong> overgeslagen als dubbel
-            {preview.counts.ongewijzigd ? <> · <strong>{preview.counts.ongewijzigd}</strong> ongewijzigd</> : null}
-            {' '}· <strong>{preview.counts.fout}</strong> fout
-          </p>
-          {preview.problems.length > 0 && (
-            <Notice tone="warn"><ul className="list-disc pl-4">{preview.problems.map((p, i) => <li key={i}>{p}</li>)}</ul></Notice>
-          )}
-          {preview.counts.fout > 0 && <p className="text-sm text-red-700 dark:text-red-400">Rijen met een fout worden niet geïmporteerd. Verbeter ze in Excel en upload opnieuw, of importeer eerst de rest.</p>}
-          <Seg value={filter} onChange={setFilter} label="Filter" options={[
-            { value: 'alle', label: `Alle (${preview.rows.length})` },
-            { value: 'import', label: `Te importeren (${preview.counts.nieuw + preview.counts.bijwerken + preview.counts.aanvullen})` },
-            { value: 'dubbel', label: `Bestaat al (${preview.counts.bestaat_al + preview.counts.dubbel_in_bestand + preview.counts.aanvullen})` },
-            { value: 'fout', label: `Fouten (${preview.counts.fout})` },
-          ]} />
-          {shown.length === 0 ? <Empty>Geen rijen.</Empty> : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {shown.map((r) => {
-                const canImport = importable(r.action)
-                return (
-                  <li key={r.row} className="py-2">
-                    <div className="flex items-start gap-3">
-                      <input type="checkbox" className="mt-1" disabled={!canImport} checked={!!include[r.row] && canImport}
-                        onChange={(e) => setInclude({ ...include, [r.row]: e.target.checked })} aria-label={`Rij ${r.row} importeren`} />
-                      <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === r.row ? null : r.row)} aria-expanded={open === r.row}>
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-mono muted">rij {r.row}</span>
-                          <span className={`chip ${ACTION[r.action][1]}`}>{ACTION[r.action][0]}</span>
-                          {r.correct_index !== null ? <span className="muted">juist: {LETTERS[r.correct_index]}</span> : <span className="chip chip-warn">geen antwoord</span>}
-                          {r.changes.length > 0 && <span className="muted">wijzigt: {r.changes.join(', ')}</span>}
-                        </div>
-                        {open !== r.row && <PlainText text={r.text} className="line-clamp-2 text-sm" />}
-                        {r.errors.map((m, i) => <p key={i} className="text-xs text-red-700 dark:text-red-400">✗ {m}</p>)}
-                        {r.warnings.map((m, i) => <p key={i} className="text-xs text-amber-700 dark:text-amber-400">! {m}</p>)}
-                      </button>
-                    </div>
-                    {open === r.row && <div className="ml-7 mt-2"><RowDetail r={r} /></div>}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            <span className="text-sm muted">{selected.length} rijen geselecteerd</span>
-            <button className="btn btn-primary" disabled={!selected.length || !!busy} onClick={commit}>Bevestigen en opslaan</button>
-          </div>
-        </section>
-      )}
+      {entries.filter((e) => e.plan || e.result !== undefined || e.error).map((e) => {
+        const s = subjects.data?.find((x) => x.id === e.subjectId)
+        return (
+          <section key={e.key} className="card space-y-3">
+            <h2 className="font-semibold">{s ? `${s.code} ${s.name}` : ''} <span className="font-normal muted">– {e.file.name}{e.zipName ? ` + ${e.zipName}` : ''}</span></h2>
+            {e.error && <Notice tone="warn">{e.error}</Notice>}
+            {e.result === null && <Notice tone="ok">Niets te doen: alles is al up-to-date.</Notice>}
+            {e.result && (
+              <>
+                <Notice tone="ok">Klaar: {e.result.inserted} nieuwe vragen, {e.result.updated} bijgewerkt.</Notice>
+                <CountsTable before={e.result.counts_before} after={e.result.counts_after} />
+              </>
+            )}
+            {e.plan && <FilePlan e={e} update={(p) => update(e.key, p)} onApply={() => apply(e)} busy={!!busy} />}
+          </section>
+        )
+      })}
+
+      <ImportLog />
+
+      <section className="card space-y-2">
+        <h2 className="font-semibold">Sjabloon en export</h2>
+        <div className="flex flex-wrap items-end gap-2">
+          <button className="btn" disabled={!!busy} onClick={() => download(true)}>Leeg sjabloon downloaden</button>
+          <select className="input w-auto" value={exportSubject} onChange={(ev) => setExportSubject(ev.target.value)} aria-label="Vak om te exporteren">
+            <option value="">Kies een vak…</option>
+            {subjects.data?.map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
+          </select>
+          <button className="btn" disabled={!!busy || !exportSubject} onClick={() => download(false)}>Vragen van dit vak exporteren</button>
+        </div>
+      </section>
 
       <Batches />
     </div>
