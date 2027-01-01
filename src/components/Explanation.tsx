@@ -85,12 +85,34 @@ export function ExplanationPanel({ d, showResult = true }: { d: ExplainData; sho
           {d.question_code && <span className="font-mono">{d.question_code}</span>}
         </p>
       )}
+      <StatsLine questionId={d.question_id} answered={d.selected_option_id} />
       <div className="flex flex-wrap gap-2">
         <button className="btn btn-sm" onClick={() => setAi(true)}>✦ Vraag het aan AI</button>
       </div>
       {ai && <AiDialog d={d} onClose={() => setAi(false)} />}
       <NoteBox questionId={d.question_id} />
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------
+interface StatsSummary { mine: { correct: number; wrong: number }; all: { correct: number; wrong: number; users: number } | null; hard: boolean }
+/** Hoe vaak deze vraag juist/fout was: door jou en door alle gebruikers samen (anoniem). */
+function StatsLine({ questionId, answered }: { questionId: string; answered: string | null }) {
+  const q = useQuery({
+    queryKey: ['qstats', questionId, answered],
+    queryFn: () => rpc<StatsSummary>('question_stats_summary', { p_question: questionId }),
+    staleTime: 60_000,
+  })
+  if (!q.data) return null
+  const { mine, all, hard } = q.data
+  const n = all ? all.correct + all.wrong : 0
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs muted">
+      <span>Jij: {mine.correct}× juist, {mine.wrong}× fout</span>
+      {all && <span>Alle gebruikers: {Math.round((100 * all.correct) / n)}% juist ({n} antwoorden)</span>}
+      {hard && <span className="chip chip-warn">moeilijk voor veel gebruikers</span>}
+    </p>
   )
 }
 

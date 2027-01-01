@@ -15,6 +15,8 @@ describe('AI-prompt', () => {
     expect(p).toContain('Juist volgens mijn vragenbank: C. Wijdverspreide sterke wind & regen')
     expect(p).toContain('Mijn antwoord: A. Mist')
     expect(p).toContain('visueel')
+    expect(p).toContain('waarom het fout is')
+    expect(p).toContain('algemeen bekende')
     expect(p).toContain('EASA')
     expect(p).not.toMatch(/@|e-mail/i)
   })

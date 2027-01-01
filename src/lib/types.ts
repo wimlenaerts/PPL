@@ -2,7 +2,7 @@ export type Role = 'user' | 'admin'
 export type QuestionStatus = 'actief' | 'onvolledig' | 'inactief'
 export type AttemptKind = 'test' | 'flashcards'
 export type AttemptMode = 'oefen' | 'examen'
-export type Selection = 'alle' | 'nieuw' | 'fout' | 'gemarkeerd' | 'moeilijk'
+export type Selection = 'alle' | 'nieuw' | 'fout' | 'gemarkeerd' | 'moeilijk' | 'moeilijk_iedereen'
 export type ImageFilter = 'alle' | 'met' | 'zonder'
 
 export interface Profile {

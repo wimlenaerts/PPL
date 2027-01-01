@@ -14,6 +14,7 @@ const SELECTIONS: { value: Selection; label: string }[] = [
   { value: 'fout', label: 'Fout beantwoord' },
   { value: 'gemarkeerd', label: 'Gemarkeerd' },
   { value: 'moeilijk', label: 'Moeilijk voor mij' },
+  { value: 'moeilijk_iedereen', label: 'Moeilijk voor iedereen' },
 ]
 
 export function SavedAttempts({ kind }: { kind: 'test' | 'flashcards' }) {
