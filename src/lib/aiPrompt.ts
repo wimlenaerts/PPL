@@ -64,7 +64,9 @@ export function buildPrompt(p: PromptInput): string {
   lines.push(
     '',
     kind,
-    'Leg uit waarom elk ander antwoord fout is en geef een ezelsbrug. Ondersteun je uitleg waar mogelijk visueel, met een schema, tabel of eenvoudige tekening.',
+    'Leg voor elk fout antwoord uit waarom het fout is.',
+    'Werk visueel als dat de uitleg echt duidelijker maakt, bijvoorbeeld bij techniek, het menselijk lichaam, meteorologie, navigatie of vliegprestaties: maak dan een schema, tabel of eenvoudige tekening. Beslis zelf of dat nuttig is; bij een vraag die puur over tekst of regels gaat, is het niet nodig.',
+    'Geef alleen een ezelsbrug als er in de luchtvaart een algemeen bekende bestaat (zoals "From high to low, look out below" bij de hoogtemeter). Verzin er zelf geen.',
     'Klopt het antwoord uit mijn vragenbank volgens jou niet met de officiële regels (EASA, European Union Aviation Safety Agency, het Europese luchtvaartagentschap; of ICAO, International Civil Aviation Organization, de internationale burgerluchtvaartorganisatie), zeg dat dan duidelijk en noem de bron.',
   )
   return lines.join('\n')
